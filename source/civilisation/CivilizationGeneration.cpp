@@ -147,7 +147,7 @@ void generateFullCivilisationData(
   derivePopulation(simulationExport, civData, ardaProvinces, regions,
                    continents, targetWorldPopulation);
   generateEconomyData(civData, ardaProvinces, regions, continents,
-                      targetWorldPopulation);
+                      targetWorldGdp);
   deriveCultureData(simulationExport, civData, ardaProvinces, regions,
                     continents, superRegions);
 }
@@ -818,43 +818,6 @@ void nameContinents(std::vector<std::shared_ptr<ArdaContinent>> &continents,
     }
   }
 }
-void applyCivilisationTopography(
-    Arda::Civilization::CivilizationLayer &civLayer,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces) {
-
-  using namespace Arda::Civilization;
-  using namespace Fwg::Civilization;
-
-  // Mapping from location types to topography types
-  static const std::map<LocationType, TopographyType> typeMap = {
-      {LocationType::City, TopographyType::CITY},
-      {LocationType::Port, TopographyType::PORTCITY},
-      {LocationType::Farm, TopographyType::FARMLAND},
-      {LocationType::Mine, TopographyType::MINE},
-      {LocationType::Forest, TopographyType::FORESTRY},
-  };
-
-  // Clear all relevant layers
-  for (const auto &[_, topoType] : typeMap) {
-    civLayer.clear(topoType);
-  }
-
-  // Apply topography by location type
-  for (const auto &province : provinces) {
-    // if (!province->isLand())
-    //   continue;
-
-    for (const auto &location : province->locations) {
-      auto it = typeMap.find(location->type);
-      if (it == typeMap.end())
-        continue;
-
-      for (int pix : location->pixels)
-        civLayer.set(pix, it->second);
-    }
-  }
-}
-
 bool sanityChecks(const CivilizationData &civData) { return true; }
 
 } // namespace Arda::Civilization

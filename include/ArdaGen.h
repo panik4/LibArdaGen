@@ -80,10 +80,18 @@ struct ArdaData {
 class ArdaGen : public Fwg::FastWorldGenerator,
                 public std::enable_shared_from_this<ArdaGen> {
 
+private:
+  static void resetGeneratedLanguageWords(
+      const Civilization::CivilizationData &civData);
+
 protected:
   Fwg::Gfx::Image typeMap;
-  void nameGeneratedLocations();
-  void detectLocationTypeInternal(const Fwg::Civilization::LocationType &type);
+  // Refresh generic classifications before virtual game conversion.
+  void refreshTerrain();
+  void invalidateLocationData();
+  virtual void invalidateGameLocationData() {}
+  void completeLocationUpdate(
+      const std::vector<std::shared_ptr<Fwg::Civilization::Location>> &created);
 
 public:
   struct FactoryRegistry {
@@ -116,6 +124,7 @@ public:
   /* member functions*/
 
   void genNaturalFeatures();
+  // Replace marsh/wasteland input while preserving locations and demographics.
   bool loadNaturalFeatures(Fwg::Cfg &config,
                            const Fwg::Gfx::Image &inputFeatures);
   bool loadDevelopment(Fwg::Cfg &config, const std::string &path);
@@ -134,8 +143,7 @@ public:
   void clearLocations();
   void genLocationType(const Fwg::Civilization::LocationType &type);
   void genLocations();
-  void detectLocationType(const Fwg::Civilization::LocationType &type);
-  void loadLocations(const Fwg::Gfx::Image &inputImage);
+  bool loadLocations(const Fwg::Gfx::Image &inputImage);
   void
   genNavmesh(const std::vector<Fwg::Civilization::Locations::AreaLocationSet>
                  &inputSet,

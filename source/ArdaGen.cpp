@@ -67,14 +67,15 @@ std::vector<std::string> splitSidecarFields(const std::string &line) {
   return fields;
 }
 
-void resetGeneratedLanguageWords(
+} // namespace
+
+void ArdaGen::resetGeneratedLanguageWords(
     const Civilization::CivilizationData &civData) {
   for (const auto &culture : civData.cultures) {
     if (culture && culture->language)
       culture->language->resetGeneratedWords();
   }
 }
-} // namespace
 
 bool ArdaGen::saveCultureGroupState(const std::string &path) const {
   std::ofstream output(path, std::ios::trunc);
@@ -418,121 +419,13 @@ void ArdaGen::mapProvinces() {
   }
 }
 
-Fwg::Gfx::Image ArdaGen::mapTerrain() {
-  using namespace Arda::Civilization;
-  auto &civLayer = this->ardaData.civLayer;
-  auto &overlayColours = Fwg::Cfg::Values().topographyOverlayColours;
-  auto topoMap =
-      Fwg::Gfx::Image(Fwg::Cfg::Values().width, Fwg::Cfg::Values().height, 24);
-
-  // Define the topography types we care about and their thresholds
-  struct TopoDef {
-    TopographyType type;
-    double provinceThreshold; // fraction of province pixels
-    double regionThreshold;   // fraction of region pixels
-  };
-
-  const std::vector<TopoDef> topoDefs = {
-      {TopographyType::CITY, 0.25, 0.25},
-      {TopographyType::PORTCITY, 0.00, 0.00}, // any pixel triggers inclusion
-      {TopographyType::MARSH, 0.50, 0.50},
-      {TopographyType::WASTELAND, 0.50, 0.50},
-      {TopographyType::FARMLAND, 0.50, 0.50},
-      {TopographyType::MINE, 0.00, 0.00},
-      {TopographyType::FORESTRY, 0.00, 0.00},
-  };
-
-  for (const auto &region : ardaData.areaData.regions) {
-    for (const auto &topoDef : topoDefs)
-      region->topographyTypes.erase(topoDef.type);
-    for (const auto &province : region->ardaProvinces) {
-      for (const auto &topoDef : topoDefs)
-        province->topographyTypes.erase(topoDef.type);
-    }
-  }
-
-  // Process all regions
-  for (auto &region : ardaData.areaData.regions) {
-    std::unordered_map<TopographyType, int> regionTotals;
-
-    const auto regionSize = region->getNonOwningPixelView().size();
-
-    // Process each province
-    for (auto &province : region->ardaProvinces) {
-      if (!province->isLand())
-        continue;
-
-      const int provSize = static_cast<int>(province->pixels.size());
-
-      for (const auto &[type, provThresh, _] : topoDefs) {
-        const int count = civLayer.countOfTypeInRange(province->pixels, type);
-        regionTotals[type] += count;
-
-        // Province classification
-        const bool meetsThreshold =
-            provThresh == 0.0 ? (count > 0) : (count > provSize * provThresh);
-
-        if (meetsThreshold)
-          province->topographyTypes.insert(type);
-      }
-
-      // City special case: combine with portcity pixels for density
-      const int cityPixels =
-          civLayer.countOfTypeInRange(province->pixels, TopographyType::CITY);
-      const int portPixels = civLayer.countOfTypeInRange(
-          province->pixels, TopographyType::PORTCITY);
-      if (cityPixels + portPixels > provSize / 4) {
-        province->topographyTypes.insert(TopographyType::CITY);
-      }
-    }
-
-    // Region-level classification
-    for (const auto &[type, _, regionThresh] : topoDefs) {
-      const int total = regionTotals[type];
-      const bool meetsThreshold = regionThresh == 0.0
-                                      ? (total > 0)
-                                      : (total > regionSize * regionThresh);
-
-      if (meetsThreshold)
-        region->topographyTypes.insert(type);
-    }
-  }
-
-  return topoMap;
-}
-
-void ArdaGen::genNaturalFeatures() {
-  Fwg::Utils::Randomisation::resetRandomisation();
-  // detect marshes
-  // Arda::NaturalFeatures::detectMarshes(terrainData, climateData,
-  //                                     ardaData.civLayer,
-  //                                     Fwg::Cfg::Values());
-  clearLocations();
-  ardaData.civLayer.clear();
-  // genWastelands(Fwg::Cfg::Values());
-  mapTerrain();
-}
-
-bool ArdaGen::loadNaturalFeatures(Fwg::Cfg &config,
-                                  const Fwg::Gfx::Image &inputFeatures) {
-  // clearLocations();
-  ardaData.civLayer.clear();
-  Arda::NaturalFeatures::loadNaturalFeatures(config, inputFeatures,
-                                             ardaData.civLayer);
-  mapTerrain();
-  return true;
-}
-
 bool ArdaGen::loadDevelopment(Fwg::Cfg &config, const std::string &path) {
   Civilization::loadDevelopment(
       Fwg::IO::Reader::readGenericImage(path, config.imageReadContext()),
       ardaData.areaData.provinces, ardaData.areaData.regions,
       ardaData.areaData.continents);
 
-  generateEconomyData(civData, ardaData.areaData.provinces,
-                      ardaData.areaData.regions, ardaData.areaData.continents,
-                      ardaConfig.targetWorldPopulation);
-  gatherStatistics();
+  genEconomyData();
   return true;
 }
 bool ArdaGen::genDevelopment(Fwg::Cfg &config) {
@@ -542,7 +435,7 @@ bool ArdaGen::genDevelopment(Fwg::Cfg &config) {
       ardaData.areaData.provinces, ardaData.areaData.regions,
       ardaData.areaData.continents, ardaConfig.civilizationConfig,
       config.civilizationGenerationContext());
-  gatherStatistics();
+  genEconomyData();
   return true;
 }
 bool ArdaGen::deriveDevelopment(Fwg::Cfg &config) {
@@ -550,7 +443,7 @@ bool ArdaGen::deriveDevelopment(Fwg::Cfg &config) {
   Civilization::deriveDevelopment(
       ardaData.simulationExport, ardaData.areaData.provinces,
       ardaData.areaData.regions, ardaData.areaData.continents);
-  gatherStatistics();
+  genEconomyData();
   return true;
 }
 
@@ -560,10 +453,7 @@ bool ArdaGen::loadPopulation(Fwg::Cfg &config,
   Civilization::loadPopulation(
       inputPop, ardaData.areaData.provinces, ardaData.areaData.regions,
       ardaData.areaData.continents, ardaConfig.targetWorldPopulation);
-  generateEconomyData(civData, ardaData.areaData.provinces,
-                      ardaData.areaData.regions, ardaData.areaData.continents,
-                      ardaConfig.targetWorldPopulation);
-  gatherStatistics();
+  genEconomyData();
 
   return true;
 }
@@ -574,17 +464,18 @@ bool ArdaGen::genPopulation(Fwg::Cfg &config) {
       civData, ardaData.areaData.provinces, ardaData.areaData.regions,
       ardaData.areaData.continents, ardaConfig.targetWorldPopulation,
       ardaConfig.civilizationConfig);
-  gatherStatistics();
+  genEconomyData();
 
   return true;
 }
 bool ArdaGen::derivePopulation(Fwg::Cfg &config) {
   Fwg::Utils::Randomisation::resetRandomisation();
+  ardaConfig.calculateTargetWorldPopulation();
   Civilization::derivePopulation(
       ardaData.simulationExport, civData, ardaData.areaData.provinces,
       ardaData.areaData.regions, ardaData.areaData.continents,
       ardaConfig.targetWorldPopulation);
-  gatherStatistics();
+  genEconomyData();
   return true;
 }
 
@@ -639,7 +530,7 @@ void ArdaGen::deriveCultureData() {
 
 void ArdaGen::genCivilisationData() {
   Fwg::Utils::Randomisation::resetRandomisation();
-  genNaturalFeatures();
+  clearLocations();
   ardaConfig.calculateTargetWorldPopulation();
   ardaConfig.calculateTargetWorldGdp();
 
@@ -671,122 +562,6 @@ void ArdaGen::genCivilisationData() {
       ardaConfig.targetWorldGdp);
   genLocations();
   gatherStatistics();
-}
-
-void ArdaGen::clearLocations() {
-  Fwg::Civilization::Locations::clearLocations(areaData.regions);
-  locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
-}
-
-void ArdaGen::genLocations() {
-  Fwg::Utils::Randomisation::resetRandomisation();
-  locationMap.clear();
-  Fwg::Civilization::Locations::generateLocations(
-      areaData.regions, terrainData, climateData, provinceMap, areaData,
-      ardaConfig.locationConfig,
-      Fwg::Cfg::Values().civilizationGenerationContext());
-  nameGeneratedLocations();
-  locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
-  Fwg::Gfx::Png::save(locationMap,
-                      Fwg::Cfg::Values().mapsPath + "world/locations.png");
-  Arda::Civilization::applyCivilisationTopography(ardaData.civLayer,
-                                                  ardaData.areaData.provinces);
-  mapTerrain();
-}
-
-void ArdaGen::genLocationType(const Fwg::Civilization::LocationType &type) {
-  Fwg::Utils::Randomisation::resetRandomisation();
-  using namespace Arda::Civilization;
-  using namespace Fwg::Civilization;
-  // Mapping from location types to topography types
-  static const std::unordered_map<LocationType, TopographyType> typeMap = {
-      {LocationType::City, TopographyType::CITY},
-      {LocationType::Port, TopographyType::PORTCITY},
-      {LocationType::Farm, TopographyType::FARMLAND},
-      {LocationType::Mine, TopographyType::MINE},
-      {LocationType::Forest, TopographyType::FORESTRY},
-  };
-  ardaData.civLayer.clear(typeMap.at(type));
-  Fwg::Civilization::Locations::generateLocationCategory(
-      areaData.regions, terrainData, climateData, provinceMap, areaData,
-      ardaConfig.locationConfig, type,
-      Fwg::Cfg::Values().civilizationGenerationContext());
-  nameGeneratedLocations();
-  locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
-  Fwg::Gfx::Png::save(locationMap,
-                      Fwg::Cfg::Values().mapsPath + "world/locations.png");
-  Arda::Civilization::applyCivilisationTopography(ardaData.civLayer,
-                                                  ardaData.areaData.provinces);
-  // TODO Is this required mapTerrain();
-}
-
-void ArdaGen::detectLocationType(const Fwg::Civilization::LocationType &type) {
-  detectLocationTypeInternal(type);
-  nameGeneratedLocations();
-}
-
-void ArdaGen::detectLocationTypeInternal(
-    const Fwg::Civilization::LocationType &type) {
-  auto topotype = Arda::Civilization::TopographyType::CITY;
-  if (type == Fwg::Civilization::LocationType::Farm) {
-    topotype = Arda::Civilization::TopographyType::FARMLAND;
-  } else if (type == Fwg::Civilization::LocationType::Forest) {
-    topotype = Arda::Civilization::TopographyType::FORESTRY;
-  } else if (type == Fwg::Civilization::LocationType::Mine) {
-    topotype = Arda::Civilization::TopographyType::MINE;
-  } else if (type == Fwg::Civilization::LocationType::Port) {
-    topotype = Arda::Civilization::TopographyType::PORTCITY;
-  } else if (type == Fwg::Civilization::LocationType::City) {
-    topotype = Arda::Civilization::TopographyType::CITY;
-  }
-
-  Fwg::Civilization::Locations::detectLocationsFromPixels(
-      ardaData.civLayer.getAll(topotype), provinceMap, areaData,
-      areaData.regions, type,
-      Fwg::Cfg::Values().civilizationGenerationContext());
-  // Arda::Civilization::applyCivilisationTopography(ardaData.civLayer,
-  //                                                 ardaProvinces);
-  mapTerrain();
-}
-
-void ArdaGen::nameGeneratedLocations() {
-  resetGeneratedLanguageWords(civData);
-  for (const auto &region : ardaData.areaData.regions) {
-    if (!region)
-      continue;
-
-    const auto culture = region->getPrimaryCulture();
-    const auto language = culture ? culture->language : nullptr;
-    for (std::size_t i = 0; i < region->locations.size(); ++i) {
-      const auto &location = region->locations[i];
-      if (!location)
-        continue;
-
-      std::string name;
-      if (language)
-        name = language->generateAreaName("");
-      if (name.empty())
-        name = "region_" + std::to_string(region->ID) + "_location_" +
-               std::to_string(i + 1);
-      location->name = std::move(name);
-    }
-  }
-}
-
-void ArdaGen::loadLocations(const Fwg::Gfx::Image &inputImage) {
-  auto &cfg = Fwg::Cfg::Values();
-  clearLocations();
-  loadNaturalFeatures(cfg, inputImage);
-  detectLocationTypeInternal(Fwg::Civilization::LocationType::Farm);
-  detectLocationTypeInternal(Fwg::Civilization::LocationType::City);
-  detectLocationTypeInternal(Fwg::Civilization::LocationType::Port);
-  nameGeneratedLocations();
-  // detectLocationType(Fwg::Civilization::LocationType::Mine);
-  // detectLocationType(Fwg::Civilization::LocationType::Forest);
-  Arda::Civilization::applyCivilisationTopography(ardaData.civLayer,
-                                                  ardaData.areaData.provinces);
-  locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
-  mapTerrain();
 }
 
 void ArdaGen::generateCountries(
@@ -886,49 +661,6 @@ void ArdaGen::deriveCountries(
       areaData.regions, ardaData.areaData.regions, countries,
       areaGenerationContext(Fwg::Cfg::Values()));
   mapCountries();
-}
-
-void ArdaGen::genNavmesh(
-    const std::vector<Fwg::Civilization::Locations::AreaLocationSet> &inputSet,
-    const std::vector<std::shared_ptr<Fwg::Areas::Area>>
-        &inputNavigationAreas) {
-  Fwg::Utils::Randomisation::resetRandomisation();
-  // no input means we default to all locations in a region
-  if (inputSet.size() == 0) {
-    Fwg::Civilization::Locations::ensureWaterNodes(
-        areaData.regions, terrainData,
-        Fwg::Cfg::Values().civilizationGenerationContext());
-    std::vector<Fwg::Civilization::Locations::AreaLocationSet> defaultInputSet;
-    for (auto &region : areaData.regions) {
-      Fwg::Civilization::Locations::AreaLocationSet regionLocationSet;
-      regionLocationSet.area = region;
-      for (auto &location : region->locations) {
-        regionLocationSet.locations.push_back(location);
-      }
-      defaultInputSet.push_back(regionLocationSet);
-    }
-    Fwg::Civilization::Locations::generateConnections(
-        defaultInputSet, terrainData, climateData, inputNavigationAreas,
-        Fwg::Cfg::Values().civilizationGenerationContext());
-  } else {
-    Fwg::Civilization::Locations::generateConnections(
-        inputSet, terrainData, climateData, inputNavigationAreas,
-        Fwg::Cfg::Values().civilizationGenerationContext());
-  }
-  // navmeshMap = Fwg::Gfx::displayConnections(areaData.regions, locationMap);
-}
-
-bool ArdaGen::genWastelands(Fwg::Cfg &config) {
-  Arda::NaturalFeatures::detectWastelands(terrainData, climateData,
-                                          ardaData.areaData.regions,
-                                          ardaData.civLayer, config);
-  auto worldOverlayMap = Arda::Gfx::displayWorldOverlayMap(
-      climateData, worldMap, ardaData.civLayer, ardaConfig.civilizationConfig,
-      config.colours.at("wasteland"));
-  Fwg::Gfx::Png::save(worldOverlayMap, config.mapsPath + "worldOverlayMap.png",
-                      true, LCT_RGBA, 8, 255, config.username);
-
-  return true;
 }
 
 bool ArdaGen::generateStrategicRegions(

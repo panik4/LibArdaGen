@@ -6,6 +6,7 @@
 #include "areas/AreaGen.h"
 #include "civilisation/ArdaCivilisations.h"
 #include "civilisation/CivilisationLayer.h"
+#include "civilisation/Topography.h"
 #include "civilisation/CivilizationConfig.h"
 #include "culture/CultureGroup.h"
 #include "culture/Religion.h"
@@ -111,10 +112,6 @@ void nameSuperRegions(
 // after having generated cultures, generate names for the continents
 void nameContinents(std::vector<std::shared_ptr<ArdaContinent>> &continents,
                     std::vector<std::shared_ptr<ArdaRegion>> &regions);
-void applyCivilisationTopography(
-    Arda::Civilization::CivilizationLayer &civLayer,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces);
-
 bool sanityChecks(const CivilizationData &civData);
 
 } // namespace Arda::Civilization

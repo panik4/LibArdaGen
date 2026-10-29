@@ -112,22 +112,8 @@ void loadNaturalFeatures(
     Fwg::Cfg &config, const Fwg::Gfx::Image &inputFeatures,
     Arda::Civilization::CivilizationLayer &civLayer) {
   std::map<Fwg::Gfx::Colour, Arda::Civilization::TopographyType> colourMap = {
-      {config.topographyOverlayColours.at("marsh"),
-       Arda::Civilization::TopographyType::MARSH},
-      {config.topographyOverlayColours.at("agriculture"),
-       Arda::Civilization::TopographyType::FARMLAND},
-      {config.topographyOverlayColours.at("wasteland"),
-       Arda::Civilization::TopographyType::WASTELAND},
-      {config.topographyOverlayColours.at("urban"),
-       Arda::Civilization::TopographyType::CITY},
-      {config.topographyOverlayColours.at("portcity"),
-       Arda::Civilization::TopographyType::PORTCITY},
-      {config.topographyOverlayColours.at("forestry"),
-       Arda::Civilization::TopographyType::FORESTRY},
-      {config.topographyOverlayColours.at("mining"),
-       Arda::Civilization::TopographyType::MINE}
-
-  };
+      {config.topographyOverlayColours.at("marsh"), Arda::Civilization::TopographyType::MARSH},
+      {config.topographyOverlayColours.at("wasteland"), Arda::Civilization::TopographyType::WASTELAND}};
   if (inputFeatures.size() == config.processingArea) {
     for (int i = 0; i < inputFeatures.size(); i++) {
       const auto &colour = inputFeatures[i];
