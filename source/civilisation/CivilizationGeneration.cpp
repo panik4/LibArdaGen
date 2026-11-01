@@ -1,5 +1,8 @@
 #include "civilisation/CivilizationGeneration.h"
 #include <tuple>
+#include <cmath>
+#include <stdexcept>
+#include <unordered_set>
 
 namespace Arda::Civilization {
 void generateEconomyData(
@@ -268,163 +271,162 @@ void deriveDevelopment(
   postProcessDevelopment(regions);
 }
 
-void postProcessPopulation(
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
-    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-    const std::vector<std::shared_ptr<ArdaContinent>> &continents,
-    const double worldPopulationFactorSum, const double targetWorldPopulation) {
-  // now calculate each provinces share of the world population
-  for (auto &gR : regions) {
-    gR->worldPopulationShare = 0.0;
-    gR->totalPopulation = 0;
-    if (!gR->topographyTypes.count(
-            Arda::Civilization::TopographyType::WASTELAND)) {
-      for (auto &province : gR->ardaProvinces) {
-        if (province->isLand()) {
-          auto sum = province->populationDensity *
-                     province->getNonOwningPixelView().size();
-          province->worldPopulationShare = sum / worldPopulationFactorSum;
-        } else {
-          province->worldPopulationShare = 0.0;
-        }
-        gR->worldPopulationShare += province->worldPopulationShare;
-        province->population =
-            std::lround(province->worldPopulationShare *
-                        static_cast<double>(targetWorldPopulation));
-        gR->totalPopulation += province->population;
-      }
-    }
-  }
+namespace {
+void requireNonnegative(double value) {
+  if (!std::isfinite(value) || value < 0.0)
+    throw std::invalid_argument("Population/economy values must be finite and nonnegative");
 }
 
-void loadPopulation(
+std::unordered_set<const ArdaProvince *> excludedProvinces(
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions) {
+  std::unordered_set<const ArdaProvince *> excluded;
+  for (const auto &region : regions)
+    if (region->topographyTypes.contains(TopographyType::WASTELAND))
+      for (const auto &province : region->ardaProvinces) excluded.insert(province.get());
+  return excluded;
+}
+
+bool eligible(const ArdaProvince &province,
+              const std::unordered_set<const ArdaProvince *> &excluded) {
+  return province.isLand() && !province.pixels.empty() &&
+      !province.topographyTypes.contains(TopographyType::WASTELAND) &&
+      !excluded.contains(&province);
+}
+
+// Validate and stage weights before replacing any population outputs.
+double finishPopulation(
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
+    const std::vector<std::shared_ptr<ArdaContinent>> &continents,
+    std::vector<double> densities, double target) {
+  requireNonnegative(target);
+  const auto excluded = excludedProvinces(regions);
+  double sum = 0.0;
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    if (!eligible(*provinces[i], excluded)) densities[i] = 0.0;
+    requireNonnegative(densities[i]);
+    sum += densities[i] * provinces[i]->getNonOwningPixelView().size();
+  }
+  requireNonnegative(sum);
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    auto &province = *provinces[i];
+    province.populationDensity = densities[i];
+    province.worldPopulationShare = sum > 0.0 && target > 0.0
+        ? densities[i] * province.getNonOwningPixelView().size() / sum : 0.0;
+    province.population = std::round(target * province.worldPopulationShare);
+  }
+  for (const auto &region : regions) {
+    region->totalPopulation = region->worldPopulationShare = 0.0;
+    for (const auto &province : region->ardaProvinces) {
+      region->totalPopulation += province->population;
+      region->worldPopulationShare += province->worldPopulationShare;
+    }
+  }
+  for (const auto &continent : continents) {
+    continent->worldPopulationShare = 0.0;
+    for (const auto &province : continent->ardaProvinces)
+      continent->worldPopulationShare += province->worldPopulationShare;
+  }
+  return sum;
+}
+} // namespace
+
+double loadPopulation(
     const Fwg::Gfx::Image &populationMap,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
     double targetWorldPopulation) {
-  Fwg::Utils::Logging::logLine("Civilization::Populating the world\n");
-  double worldPopulationFactorSum = 0.0;
-  for (auto &prov : provinces) {
-    prov->populationDensity = 0.0f;
-    if (prov->isSea() || prov->topographyTypes.count(
-                             Arda::Civilization::TopographyType::WASTELAND))
-      continue;
-    prov->populationDensity =
-        (double)populationMap[prov->position.weightedCenter].getRed() / 255.0;
-
-    // add all the population density times the size to get the total of the
-    // world
-    worldPopulationFactorSum +=
-        prov->populationDensity * prov->getNonOwningPixelView().size();
+  std::vector<double> densities(provinces.size(), 0.0);
+  const auto excluded = excludedProvinces(regions);
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    if (!eligible(*provinces[i], excluded)) continue;
+    const int center = provinces[i]->position.weightedCenter;
+    if (center < 0 || center >= populationMap.size())
+      throw std::invalid_argument("Population image does not contain province centre");
+    densities[i] = populationMap[center].getRed() / 255.0;
   }
-  postProcessPopulation(provinces, regions, continents,
-                        worldPopulationFactorSum, targetWorldPopulation);
+  return finishPopulation(provinces, regions, continents, std::move(densities), targetWorldPopulation);
 }
 
 void generatePopulation(
     CivilizationData &civData,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
-    double targetWorldPopulation, const CivilizationConfig &civilizationConfig) {
-  Fwg::Utils::Logging::logLine("Generating Population");
+    double targetWorldPopulation, const CivilizationConfig &config) {
   Fwg::Utils::Randomisation::resetRandomisation();
-  civilizationConfig.validate();
-
-  double worldPopulationFactorSum = 0.0;
-  for (auto &province : provinces) {
-    province->populationDensity = 0.001f;
-    // skip lake and sea provinces
-    if (province->isLand() &&
-        !province->topographyTypes.count(
-            Arda::Civilization::TopographyType::WASTELAND)) {
-      province->populationDensity = std::clamp(
-          static_cast<double>(province->habitability) *
-              ((civilizationConfig.developmentInfluence) +
-               (civilizationConfig.developmentInfluence *
-                province->averageDevelopment)),
-          0.0, 1.0);
-      // add all the population density times the size to get the total of the
-      // world
-      worldPopulationFactorSum += province->populationDensity *
-                                  province->getNonOwningPixelView().size();
-      if (province->populationDensity < 0.0f) {
-        Fwg::Utils::Logging::logLine("ERROR: populationDensity is negative: ",
-                                     province->populationDensity);
-      }
-    }
+  config.validate();
+  const auto excluded = excludedProvinces(regions);
+  std::vector<double> densities(provinces.size(), 0.0);
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    const auto &province = *provinces[i];
+    if (!eligible(province, excluded)) continue;
+    requireNonnegative(province.habitability);
+    requireNonnegative(province.averageDevelopment);
+    const double weight = province.habitability * config.developmentInfluence *
+                          (1.0 + province.averageDevelopment);
+    requireNonnegative(weight);
+    densities[i] = std::clamp(weight, 0.0, 1.0);
   }
-
-  postProcessPopulation(provinces, regions, continents,
-                        worldPopulationFactorSum, targetWorldPopulation);
-  civData.worldPopulationFactorSum = worldPopulationFactorSum;
+  civData.worldPopulationFactorSum = finishPopulation(
+      provinces, regions, continents, std::move(densities), targetWorldPopulation);
 }
+
 void derivePopulation(
     Simulation::SimulationExport simulationExport, CivilizationData &civData,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
     double targetWorldPopulation) {
-  double worldPopulationFactorSum = 0.0;
-  for (const auto &province : provinces) {
-    if (!province)
-      continue;
-    const auto exportedProvince = simulationExport.provinces.find(province->ID);
-    if (exportedProvince == simulationExport.provinces.end()) {
-      province->populationDensity = 0.0;
-      province->population = 0;
-      province->worldPopulationShare = 0.0;
-      continue;
-    }
-
-    const auto &simulationProvince = exportedProvince->second;
-    province->populationDensity = simulationProvince.normalizedPopulation;
-    worldPopulationFactorSum +=
-        province->populationDensity * province->getNonOwningPixelView().size();
-    if (province->populationDensity < 0.0f) {
-      Fwg::Utils::Logging::logLine("ERROR: populationDensity is negative: ",
-                                   province->populationDensity);
-    }
+  std::vector<double> densities(provinces.size(), 0.0);
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    const auto found = simulationExport.provinces.find(provinces[i]->ID);
+    if (found != simulationExport.provinces.end()) densities[i] = found->second.normalizedPopulation;
   }
-
-  postProcessPopulation(provinces, regions, continents,
-                        worldPopulationFactorSum, targetWorldPopulation);
-  civData.worldPopulationFactorSum = worldPopulationFactorSum;
+  civData.worldPopulationFactorSum = finishPopulation(
+      provinces, regions, continents, std::move(densities), targetWorldPopulation);
 }
 
-/* Very simple calculation of economic activity. The modules can override this
- * to implement their own, more complex calculations
- */
 void generateEconomicActivity(
     CivilizationData &civData,
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
     const double targetWorldGdp) {
-  double worldEconomicActivitySum = 0.0;
+  requireNonnegative(targetWorldGdp);
+  const auto excluded = excludedProvinces(regions);
+  std::vector<double> weights(provinces.size(), 0.0);
+  double sum = 0.0;
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    const auto &province = *provinces[i];
+    if (!eligible(province, excluded)) continue;
+    requireNonnegative(province.population);
+    requireNonnegative(province.averageDevelopment);
+    weights[i] = province.population * province.averageDevelopment;
+    requireNonnegative(weights[i]);
+    sum += weights[i];
+  }
+  requireNonnegative(sum);
   Fwg::Utils::Randomisation::resetRandomisation();
-  for (auto &province : provinces) {
-    worldEconomicActivitySum +=
-        province->averageDevelopment * province->populationDensity;
+  // Unscaled population-weighted productivity, not absolute world GDP.
+  civData.worldEconomicActivitySum = sum;
+  for (size_t i = 0; i < provinces.size(); ++i) {
+    provinces[i]->worldGdpShare = sum > 0.0 ? weights[i] / sum : 0.0;
+    provinces[i]->gdp = std::round(targetWorldGdp * provinces[i]->worldGdpShare);
   }
-  civData.worldEconomicActivitySum = worldEconomicActivitySum;
-  // now calculate each provinces share of the world economic activity
-  for (auto &province : provinces) {
-    province->gdp = province->averageDevelopment * province->populationDensity;
-    if (worldEconomicActivitySum > 0.0) {
-      province->worldGdpShare = province->gdp / worldEconomicActivitySum;
-    } else {
-      province->worldGdpShare = 0.0;
+  for (const auto &region : regions) {
+    region->worldEconomicActivityShare = region->gdp = 0.0;
+    for (const auto &province : region->ardaProvinces) {
+      region->gdp += province->gdp;
+      region->worldEconomicActivityShare += province->worldGdpShare;
     }
-    province->gdp = std::lround(province->worldGdpShare * targetWorldGdp);
   }
-  for (auto &gR : regions) {
-    gR->worldEconomicActivityShare = 0.0;
-    gR->gdp = 0.0;
-    for (auto &province : gR->ardaProvinces) {
-      gR->gdp += province->gdp;
-      gR->worldEconomicActivityShare += province->worldGdpShare;
+  for (const auto &continent : continents) {
+    continent->totalEconomicActivity = continent->worldEconomicActivityShare = 0.0;
+    for (const auto &province : continent->ardaProvinces) {
+      continent->totalEconomicActivity += province->gdp;
+      continent->worldEconomicActivityShare += province->worldGdpShare;
     }
   }
 }
@@ -719,7 +721,7 @@ void generateImportance(std::vector<std::shared_ptr<ArdaRegion>> &regions) {
     worldImportanceSum += region->importanceScore;
   }
   for (auto &region : regions) {
-    region->relativeImportance = region->importanceScore / worldImportanceSum;
+    region->relativeImportance = worldImportanceSum > 0.0 ? region->importanceScore / worldImportanceSum : 0.0;
   }
 }
 

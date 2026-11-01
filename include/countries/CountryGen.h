@@ -15,7 +15,7 @@
 namespace Arda::Countries {
 
 // ardaRegions are used for every single game,
-std::shared_ptr<ArdaRegion> &
+std::shared_ptr<ArdaRegion>
 findStartRegion(std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions);
 
 // and countries are always created the same way

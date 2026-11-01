@@ -135,8 +135,8 @@ std::vector<Cluster> Arda::SuperRegion::getClusters(
       for (const auto &reg : clusterObj.regions) {
         clusterObj.getPixelsForManipulation().insert(
             clusterObj.getPixelsForManipulation().end(),
-            region->getNonOwningPixelView().begin(),
-            region->getNonOwningPixelView().end());
+            reg->getNonOwningPixelView().begin(),
+            reg->getNonOwningPixelView().end());
       }
 
       clusters.push_back(std::move(clusterObj));

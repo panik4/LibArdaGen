@@ -16,12 +16,13 @@ HistorySimulation::HistorySimulation(Configuration configuration)
 
 Result HistorySimulation::runSimulation(const Input &input) {
   detail::SimulationRun run;
-  Fwg::Utils::Logging::logLine("History setup: preparing simulation input");
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup: preparing simulation input");
   const auto inputStart = std::chrono::steady_clock::now();
   if (!setup::prepareInput(configuration, input, provinceRegions,
                            provinceNeighbours, run))
     return std::move(run.result);
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: prepare input total = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - inputStart)
@@ -30,7 +31,8 @@ Result HistorySimulation::runSimulation(const Input &input) {
   run.state.year = configuration.startYear;
   const auto worldStart = std::chrono::steady_clock::now();
   setup::initializeWorld(configuration, run);
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(
+      1,
       "History setup timing: initialize world total = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - worldStart)

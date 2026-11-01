@@ -34,7 +34,7 @@ void Country::assignRegions(
       continue;
 
     // Skip regions without neighbours
-    if (ardaRegion->neighbours.empty())
+    if (ardaRegion->neighbourRegions.empty())
       continue;
 
     // Pick a random neighbour
@@ -42,7 +42,7 @@ void Country::assignRegions(
         Fwg::Utils::Random::selectRandom(ardaRegion->neighbourRegions);
 
     // Safety check: index is valid in ardaRegions
-    if (nextRegion != nullptr) {
+    if (nextRegion != nullptr && nextRegion->ID >= 0 && nextRegion->ID < ardaRegions.size()) {
       auto nextArdaRegion = ardaRegions[nextRegion->ID];
       // Skip regions already assigned, water, or wasteland
       if (nextArdaRegion && !nextArdaRegion->assigned &&
@@ -94,6 +94,7 @@ void Country::selectCapital() {
     capitalRegion = ownedRegions[0];
     capitalRegionID = capitalRegion->ID;
   }
+  capitalProvinceID = capitalRegion->ardaProvinces.empty() ? -1 : capitalRegion->ardaProvinces.front()->ID;
   // in this region, select the single most significant location
   max = 0;
   for (const auto &location : capitalRegion->locations) {

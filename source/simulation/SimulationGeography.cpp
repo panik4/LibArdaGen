@@ -295,13 +295,13 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
   if (!buildSeaRoutes)
     return normalized;
 
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: geography normalization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - geographyStart)
           .count(),
       " ms");
-  Fwg::Utils::Logging::logLine("History setup: building maritime routes");
+  Fwg::Utils::Logging::logLineLevel(1, "History setup: building maritime routes");
   const auto routesStart = std::chrono::steady_clock::now();
   auto weightedRoutes =
       buildWeightedSeaRoutes(input.continents, input.terrainData);
@@ -323,9 +323,9 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
             << " routes=" << weightedRouteCount << " minDistance="
             << (weightedRouteCount == 0 ? 0.0 : weightedMinimumDistance)
             << " maxDistance=" << weightedMaximumDistance;
-    Fwg::Utils::Logging::logLine(message.str());
+    Fwg::Utils::Logging::logLineLevel(1, message.str());
   }
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: maritime route construction = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - routesStart)
@@ -380,9 +380,9 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
             << " targets=" << normalized.seaRoutesTo.size()
             << " routes=" << normalizedRouteCount
             << " crossLandmassRoutes=" << normalizedCrossLandmassRoutes;
-    Fwg::Utils::Logging::logLine(message.str());
+    Fwg::Utils::Logging::logLineLevel(1, message.str());
   }
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: maritime route normalization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - routeNormalizationStart)

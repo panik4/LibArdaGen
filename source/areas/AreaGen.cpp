@@ -165,6 +165,12 @@ CenterFixRemovalResult attemptIterativeCenterFixRemoval(
 
     problematicSuperRegion->ardaRegions.erase(it);
     recalculateSuperRegionPixels(problematicSuperRegion, ardaRegions, config);
+    if (problematicSuperRegion->areaType == Fwg::Areas::AreaType::Sea &&
+        !Fwg::Areas::isAreaContiguous(problematicSuperRegion->pixels, config.width)) {
+      problematicSuperRegion->ardaRegions.push_back(candidateRegion);
+      recalculateSuperRegionPixels(problematicSuperRegion, ardaRegions, config);
+      continue;
+    }
 
     if (problematicSuperRegion->position.centerPresent(
             problematicSuperRegion->pixels)) {
@@ -219,7 +225,9 @@ void reassignRemovedCenterFixRegions(
         continue;
       }
 
-      auto candidateSuperRegion = superRegions[neighbourRegion->superRegionID];
+      if (neighbourRegion->superRegionID < 0)
+        continue;
+      auto candidateSuperRegion = superRegions.at(neighbourRegion->superRegionID);
       if (candidateSuperRegion->areaType != problematicSuperRegion->areaType) {
         continue;
       }
@@ -252,7 +260,9 @@ void reassignRemovedCenterFixRegions(
       Fwg::Position testPosition;
       testPosition.calcWeightedCenter(testPixels, config.width, config.height);
 
-      if (testPosition.centerPresent(testPixels)) {
+      if (testPosition.centerPresent(testPixels) &&
+          (candidateSuperRegion->areaType != Fwg::Areas::AreaType::Sea ||
+           Fwg::Areas::isAreaContiguous(testPixels, config.width))) {
         Fwg::Utils::Logging::logLine(
             "Reassigning Region ", regionToReassign->ID + 1,
             " to Strategic Region ", candidateSuperRegion->ID + 1);
@@ -341,11 +351,13 @@ void generateSuperRegionVoronoi(
         "Error: Land and water share do not add up to 1.0");
   }
   // calculate the amount of strategic regions we want to have
-  int landSuperRegions =
-      static_cast<int>(landShare * 110.0 * 6.0 * superRegionFactor);
-  int waterSuperRegions =
-      static_cast<int>(waterShare * 110.0 * 3.0 * superRegionFactor);
+  int landSuperRegions = landAreaPixels.empty() ? 0 : std::max(1,
+      static_cast<int>(landShare * 110.0 * 6.0 * superRegionFactor));
+  int waterSuperRegions = waterAreaPixels.empty() ? 0 : std::max(1,
+      static_cast<int>(waterShare * 110.0 * 3.0 * superRegionFactor));
 
+  landSuperRegions = std::min(landSuperRegions, static_cast<int>(landAreaPixels.size()));
+  waterSuperRegions = std::min(waterSuperRegions, static_cast<int>(waterAreaPixels.size()));
   int landMinDist = Fwg::Utils::Random::computePoissonMinDistFromArea(
       landAreaPixels.size(), landSuperRegions, config.width, 8.0);
   int waterMinDist = Fwg::Utils::Random::computePoissonMinDistFromArea(
@@ -496,7 +508,7 @@ void assignStrategicRegionsFromClusters(
     const std::vector<std::vector<int>> &landVoronois,
     const std::vector<std::vector<int>> &waterVoronois) {
   auto &config = Fwg::Cfg::Values();
-  std::vector<int> indexToVoronoiID(config.processingArea);
+  std::vector<int> indexToVoronoiID(config.processingArea, -1);
   for (int i = 0; i < landVoronois.size(); ++i) {
     for (const auto &pix : landVoronois[i]) {
       indexToVoronoiID[pix] = i;
@@ -526,7 +538,9 @@ void assignStrategicRegionsFromClusters(
     std::unordered_map<int, int> voronoiOverlap;
     const auto regionPixels = region->getNonOwningPixelView();
     for (const auto &pix : regionPixels) {
-      auto voronoiID = indexToVoronoiID[pix];
+      auto voronoiID = indexToVoronoiID.at(pix);
+      if (voronoiID < 0)
+        throw std::runtime_error("Strategic region pixels are uncovered");
       if (voronoiOverlap.find(voronoiID) == voronoiOverlap.end()) {
         voronoiOverlap[voronoiID] = 1;
       } else {
@@ -537,12 +551,14 @@ void assignStrategicRegionsFromClusters(
     int maxOverlap = 0;
     int bestVoronoiID = -1;
     for (const auto &voronoi : voronoiOverlap) {
-      if (voronoi.second > maxOverlap) {
+      if (voronoi.second > maxOverlap || (voronoi.second == maxOverlap && voronoi.first < bestVoronoiID)) {
         maxOverlap = voronoi.second;
         bestVoronoiID = voronoi.first;
       }
     }
-    superRegions[bestVoronoiID]->addRegion(region);
+    if (bestVoronoiID < 0)
+      throw std::runtime_error("Empty region in strategic region assignment");
+    superRegions.at(bestVoronoiID)->addRegion(region);
     regionAreaTypeMap[region->ID] = superRegions[bestVoronoiID]->areaType;
   }
 }
@@ -556,6 +572,7 @@ void initialiseStrategicRegions(
     superRegion->colour = Fwg::Gfx::generateUniqueColour(
         superRegion->ID, superRegion->areaType == Fwg::Areas::AreaType::Sea);
 
+    superRegion->pixels.clear();
     for (auto &ardaRegion : superRegion->ardaRegions) {
       superRegion->pixels.insert(superRegion->pixels.end(),
                                  ardaRegion->pixels.begin(),
@@ -590,6 +607,7 @@ void freeDisjunctSeaClusters(
 
     freeSmallerClustersFromSuperRegion(superRegion, ardaRegions,
                                        regionsToBeReassigned);
+    recalculateSuperRegionPixels(superRegion, ardaRegions, config);
 
     if (!Fwg::Areas::isAreaContiguous(superRegion->pixels, config.width)) {
       Fwg::Utils::Logging::logLineLevel(
@@ -685,76 +703,85 @@ void reassignOrphanedRegions(
   const auto &config = Fwg::Cfg::Values();
 
   while (!regionsToBeReassigned.empty()) {
-    auto region = regionsToBeReassigned.front();
-    regionsToBeReassigned.pop();
-
-    std::map<int, int> regionDistances;
-    for (auto &neighbour : region->neighbours) {
-      auto &neighbourRegion = ardaRegions[neighbour->ID];
-      if (regionAreaTypeMap.at(neighbourRegion->ID) ==
-              regionAreaTypeMap.at(region->ID) &&
-          assignedToIDs.count(neighbourRegion->ID)) {
-        auto distance = Fwg::Utils::Math::getDistance(
-            region->position.weightedCenter,
-            neighbourRegion->position.weightedCenter, config.width);
-        regionDistances[neighbour->ID] = distance;
+    const auto passSize = regionsToBeReassigned.size();
+    bool progress = false;
+    for (size_t i = 0; i < passSize; ++i) {
+      auto region = regionsToBeReassigned.front();
+      regionsToBeReassigned.pop();
+      if (assignedToIDs.contains(region->ID))
+        continue;
+      std::shared_ptr<SuperRegion> target;
+      double bestDistance = std::numeric_limits<double>::max();
+      for (const auto &neighbour : region->neighbours) {
+        if (!neighbour || !assignedToIDs.contains(neighbour->ID))
+          continue;
+        auto candidate = superRegions.at(assignedToIDs.at(neighbour->ID));
+        if (candidate->areaType != regionAreaTypeMap.at(region->ID))
+          continue;
+        auto pixels = candidate->pixels;
+        pixels.insert(pixels.end(), region->pixels.begin(), region->pixels.end());
+        if (candidate->areaType == Fwg::Areas::AreaType::Sea &&
+            !Fwg::Areas::isAreaContiguous(pixels, config.width))
+          continue;
+        const auto distance = Fwg::Utils::Math::getDistance(
+            region->position.weightedCenter, neighbour->position.weightedCenter,
+            config.width);
+        if (distance < bestDistance) {
+          target = candidate;
+          bestDistance = distance;
+        }
+      }
+      if (target) {
+        target->addRegion(region);
+        assignedToIDs[region->ID] = target->ID;
+        recalculateSuperRegionPixels(target, ardaRegions, config);
+        progress = true;
+      } else {
+        regionsToBeReassigned.push(region);
       }
     }
-
-    if (regionDistances.empty()) {
-      Fwg::Utils::Logging::logLine("Warning: No neighbours of the same area "
-                                   "type found for region with "
-                                   "ID: ",
-                                   region->ID);
-      continue;
-    }
-
-    auto closestNeighbourIt = std::min_element(
-        regionDistances.begin(), regionDistances.end(),
-        [](const std::pair<int, int> &a, const std::pair<int, int> &b) {
-          return a.second < b.second;
-        });
-    auto closestNeighbourID = closestNeighbourIt->first;
-
-    if (assignedToIDs.find(closestNeighbourID) != assignedToIDs.end()) {
-      auto superRegionID = assignedToIDs[closestNeighbourID];
-      Fwg::Utils::Logging::logLine(
-          "Reassigning region with ID: ", region->ID,
-          " to strategic region with ID: ", superRegionID);
-      superRegions[superRegionID]->addRegion(region);
-      assignedToIDs[region->ID] = superRegionID;
-    } else {
-      Fwg::Utils::Logging::logLine(
-          "No strategic region found for region with ID: ", region->ID,
-          " closest neighbour is: ", closestNeighbourID);
-      regionsToBeReassigned.push(region);
-    }
+    if (!progress)
+      break;
   }
 }
 
-// Ensure every region has a strategic region assignment, falling back to the
-// first region if needed.
+// Seed compatible connected groups for orphan components without an assigned neighbour.
 void ensureAllRegionsAssigned(
+    const std::function<std::shared_ptr<SuperRegion>()> &factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+    const std::map<int, Fwg::Areas::AreaType> &regionAreaTypeMap,
     std::map<int, int> &assignedToIDs) {
   for (const auto &region : ardaRegions) {
-    if (assignedToIDs.find(region->ID) == assignedToIDs.end()) {
-      Fwg::Utils::Logging::logLine("Warning: Region with ID: ", region->ID,
-                                   " is not assigned to any strategic region");
-      if (!superRegions.empty()) {
-        superRegions[0]->addRegion(region);
-        assignedToIDs[region->ID] = superRegions[0]->ID;
-      } else {
-        Fwg::Utils::Logging::logLine("Error: No strategic regions available, "
-                                     "cannot assign region with "
-                                     "ID: ",
-                                     region->ID);
-      }
+    if (assignedToIDs.contains(region->ID))
+      continue;
+    auto group = factory();
+    group->ID = static_cast<int>(superRegions.size());
+    group->areaType = regionAreaTypeMap.at(region->ID);
+    superRegions.push_back(group);
+    std::queue<std::shared_ptr<ArdaRegion>> pending;
+    pending.push(region);
+    while (!pending.empty()) {
+      auto member = pending.front();
+      pending.pop();
+      if (assignedToIDs.contains(member->ID))
+        continue;
+      auto pixels = group->pixels;
+      pixels.insert(pixels.end(), member->pixels.begin(), member->pixels.end());
+      if (!group->ardaRegions.empty() &&
+          group->areaType == Fwg::Areas::AreaType::Sea &&
+          !Fwg::Areas::isAreaContiguous(pixels, Fwg::Cfg::Values().width))
+        continue;
+      group->addRegion(member);
+      group->pixels = std::move(pixels);
+      assignedToIDs[member->ID] = group->ID;
+      for (const auto &neighbour : member->neighbours)
+        if (neighbour && !assignedToIDs.contains(neighbour->ID) &&
+            regionAreaTypeMap.at(neighbour->ID) == group->areaType)
+          pending.push(ardaRegions.at(neighbour->ID));
     }
   }
 }
-
 // Remove empty strategic regions and renumber the remaining ones to keep IDs
 // consistent.
 void cleanupAndRenumberSuperRegions(
@@ -779,7 +806,9 @@ void cleanupAndRenumberSuperRegions(
 void updateCenterOutsideFlags(
     std::vector<std::shared_ptr<SuperRegion>> &superRegions) {
   for (auto &superRegion : superRegions) {
-    superRegion->centerOutsidePixels = superRegion->checkPosition(superRegions);
+    superRegion->position.calcWeightedCenter(superRegion->pixels,
+        Fwg::Cfg::Values().width, Fwg::Cfg::Values().height);
+    superRegion->centerOutsidePixels = !superRegion->position.centerPresent(superRegion->pixels);
     superRegion->name = std::to_string(superRegion->ID + 1);
   }
 }
@@ -852,6 +881,8 @@ void fixSuperRegionCenters(
     }
 
     if (removalResult == CenterFixRemovalResult::Fixed) {
+      for (const auto &removed : regionsToReassign)
+        removed->superRegionID = -1;
       reassignRemovedCenterFixRegions(factory, superRegions, ardaRegions,
                                       problematicSuperRegion, config,
                                       regionsToReassign);
@@ -873,6 +904,7 @@ void fixSuperRegionCenters(
   Fwg::Utils::Logging::logLine(
       "Recalculating strategic region IDs and relationships...");
   cleanupAndRenumberSuperRegions(superRegions);
+  initialiseStrategicRegions(superRegions, ardaRegions);
   rebuildSuperRegionNeighbours(superRegions, ardaRegions);
 }
 
@@ -929,6 +961,29 @@ bool validateFinalSuperRegions(
   const auto &config = Fwg::Cfg::Values();
   bool success = true;
 
+  if (superRegions.empty() || ardaRegions.empty())
+    return false;
+  std::set<int> assigned;
+  for (size_t i = 0; i < superRegions.size(); ++i) {
+    const auto &group = superRegions[i];
+    if (!group || group->ID != i || group->ardaRegions.empty())
+      return false;
+    for (const auto &region : group->ardaRegions)
+      if (!region || region->ID < 0 || region->ID >= ardaRegions.size() ||
+          ardaRegions[region->ID] != region || region->pixels.empty() ||
+          region->superRegionID != group->ID ||
+          !assigned.insert(region->ID).second)
+        return false;
+    group->centerOutsidePixels = !group->position.centerPresent(group->pixels);
+    if (group->centerOutsidePixels)
+      Fwg::Utils::Logging::logLine("Warning: Strategic region ", group->ID + 1,
+          " centroid is outside its owned pixels; HOI4 export may crash in game");
+  }
+  if (assigned.size() != ardaRegions.size())
+    return false;
+  for (const auto &region : ardaRegions)
+    if (!assigned.contains(region->ID))
+      return false;
   for (const auto &superRegion : superRegions) {
     superRegion->regionClusters = superRegion->getClusters(ardaRegions);
     if (superRegion->areaType == Fwg::Areas::AreaType::Sea) {
@@ -941,10 +996,17 @@ bool validateFinalSuperRegions(
         success = false;
       }
 
-      if (!Fwg::Areas::isAreaContiguous(superRegion->pixels, config.width)) {
+      // Include every province pixel, including islands, rather than relying
+      // on cached geometry or region-neighbour links for final validation.
+      std::vector<int> ownedPixels;
+      for (const auto &region : superRegion->ardaRegions) {
+        const auto pixels = region->gatherPixels();
+        ownedPixels.insert(ownedPixels.end(), pixels.begin(), pixels.end());
+      }
+      if (!Fwg::Areas::isAreaContiguous(ownedPixels, config.width)) {
         Fwg::Utils::Logging::logLine(
-            "Warning: Sea super region with ID: ", superRegion->ID,
-            " is not contiguous at pixel level");
+            "Error: Sea strategic region ", superRegion->ID + 1,
+            " is not contiguous (including islands); export is forbidden");
         success = false;
       }
 
@@ -967,6 +1029,7 @@ bool validateFinalSuperRegions(
           Fwg::Utils::Logging::logLine(
               "Warning: Land super region with ID: ", superRegion->ID,
               " contains ocean region with ID: ", region->ID);
+          success = false;
         }
       }
     }
@@ -974,6 +1037,34 @@ bool validateFinalSuperRegions(
   return success;
 }
 
+bool refreshStrategicRegions(
+    std::vector<std::shared_ptr<SuperRegion>> &superRegions,
+    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
+  if (superRegions.empty() || ardaRegions.empty())
+    return false;
+  std::set<int> assigned;
+  for (size_t i = 0; i < superRegions.size(); ++i) {
+    const auto &group = superRegions[i];
+    if (!group || group->ID != i || group->ardaRegions.empty())
+      return false;
+    for (const auto &region : group->ardaRegions)
+      if (!region || region->ID < 0 || region->ID >= ardaRegions.size() ||
+          ardaRegions[region->ID] != region || region->pixels.empty() ||
+          region->superRegionID != group->ID ||
+          !assigned.insert(region->ID).second)
+        return false;
+  }
+  for (const auto &region : ardaRegions) {
+    if (!region || !assigned.contains(region->ID))
+      return false;
+    for (const auto &neighbour : region->neighbours)
+      if (!neighbour || neighbour->ID < 0 || neighbour->ID >= ardaRegions.size())
+        return false;
+  }
+  initialiseStrategicRegions(superRegions, ardaRegions);
+  rebuildSuperRegionNeighbours(superRegions, ardaRegions);
+  return validateFinalSuperRegions(superRegions, ardaRegions);
+}
 // Write a debug text dump of strategic-region centers and neighbor distances.
 void dumpStrategicRegionDebugInfo(
     const std::vector<std::shared_ptr<SuperRegion>> &superRegions) {
@@ -1020,7 +1111,8 @@ void postProcessStrategicRegions(
   auto assignedToIDs = buildRegionAssignmentMap(superRegions);
   reassignOrphanedRegions(superRegions, ardaRegions, regionAreaTypeMap,
                           regionsToBeReassigned, assignedToIDs);
-  ensureAllRegionsAssigned(superRegions, ardaRegions, assignedToIDs);
+  ensureAllRegionsAssigned(factory, superRegions, ardaRegions, regionAreaTypeMap, assignedToIDs);
+  initialiseStrategicRegions(superRegions, ardaRegions);
 
   cleanupAndRenumberSuperRegions(superRegions);
 
@@ -1037,13 +1129,38 @@ void postProcessStrategicRegions(
   dumpStrategicRegionDebugInfo(superRegions);
 }
 
+bool prepareStrategicRegionInput(
+    std::vector<std::shared_ptr<ArdaRegion>> &regions) {
+  const auto &config = Fwg::Cfg::Values();
+  if (regions.empty() || config.width <= 0 || config.height <= 0)
+    return false;
+  for (size_t i = 0; i < regions.size(); ++i) {
+    auto &region = regions[i];
+    if (!region || region->ID != i)
+      return false;
+    region->pixels = region->gatherPixels();
+    if (region->pixels.empty())
+      return false;
+    for (int pixel : region->pixels)
+      if (pixel < 0 || pixel >= config.processingArea)
+        return false;
+    for (const auto &neighbour : region->neighbours)
+      if (!neighbour || neighbour->ID < 0 || neighbour->ID >= regions.size())
+        return false;
+  }
+  return true;
+}
 bool loadStrategicRegions(
     const Fwg::Gfx::Image &inputImage,
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     const Fwg::Terrain::TerrainData &terrainData) {
-  if (inputImage.size() == 0) {
+  if (terrainData.landFormIds.size() < inputImage.size() ||
+      inputImage.size() == 0 ||
+      inputImage.width() != Fwg::Cfg::Values().width ||
+      inputImage.height() != Fwg::Cfg::Values().height ||
+      !prepareStrategicRegionInput(ardaRegions)) {
     return false;
   }
   Fwg::Utils::Logging::logLine("Arda::Areas: Loading superregions regions");
@@ -1104,6 +1221,9 @@ bool generateStrategicRegions(
     const float &superRegionFactor) {
   Fwg::Utils::Logging::logLine(
       "Arda::Areas: Dividing world into super regions");
+  if (!std::isfinite(superRegionFactor) || superRegionFactor <= 0.0f ||
+      superRegionFactor > 10.0f || !prepareStrategicRegionInput(ardaRegions))
+    return false;
   superRegions.clear();
   const auto &config = Fwg::Cfg::Values();
 

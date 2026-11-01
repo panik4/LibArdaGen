@@ -69,6 +69,9 @@ struct ArdaStats {
 };
 
 struct ArdaData {
+  std::map<std::string, std::shared_ptr<Country>> countries;
+  Civilization::CivilizationData civData;
+  Arda::Names::NameData nData;
   Arda::Areas::AreaData areaData;
   double worldEconomicActivity = 0;
   Civilization::CivilizationLayer civLayer;
@@ -81,13 +84,13 @@ class ArdaGen : public Fwg::FastWorldGenerator,
                 public std::enable_shared_from_this<ArdaGen> {
 
 private:
-  static void resetGeneratedLanguageWords(
-      const Civilization::CivilizationData &civData);
+  static void
+  resetGeneratedLanguageWords(const Civilization::CivilizationData &civData);
 
 protected:
-  Fwg::Gfx::Image typeMap;
   // Refresh generic classifications before virtual game conversion.
   void refreshTerrain();
+  virtual void economyDataChanged() {}
   void invalidateLocationData();
   virtual void invalidateGameLocationData() {}
   void completeLocationUpdate(
@@ -108,11 +111,6 @@ public:
   bool loadConfigurationSnapshot(const std::string &path,
                                  Fwg::Cfg &config) override;
 
-  // containers
-  Arda::Names::NameData nData;
-  // countries
-  std::map<std::string, std::shared_ptr<Country>> countries;
-  Civilization::CivilizationData civData;
   // images
   Fwg::Gfx::Image countryMap;
   Fwg::Gfx::Image superRegionMap;
@@ -134,6 +132,7 @@ public:
   bool genPopulation(Fwg::Cfg &config);
   bool derivePopulation(Fwg::Cfg &config);
   void genEconomyData();
+  void setRegionPopulation(const std::shared_ptr<ArdaRegion> &region, double population);
   void genCultureData();
   bool loadCultures(const Fwg::Gfx::Image &inputImage);
   bool saveCultureGroupState(const std::string &path) const;
@@ -170,7 +169,7 @@ public:
 
   // mapping terrain types of FastWorldGen to module
   // compatible terrains
-  virtual Fwg::Gfx::Image mapTerrain();
+  virtual void mapTerrain();
   //  map base continents to generic paradox compatible game continents
   void mapContinents();
   // map base regions to generic paradox compatible game regions

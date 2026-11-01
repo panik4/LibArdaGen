@@ -5,6 +5,11 @@
 #include "utils/ArdaUtils.h"
 #include <map>
 namespace Arda::Areas {
+// Refresh geometry and adjacency without changing membership or IDs.
+// Outside centroids are reported as warnings, not structural failures.
+bool refreshStrategicRegions(
+    std::vector<std::shared_ptr<SuperRegion>> &superRegions,
+    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions);
 bool loadStrategicRegions(
     const Fwg::Gfx::Image &inputImage,
     std::function<std::shared_ptr<SuperRegion>()> factory,

@@ -54,3 +54,9 @@ Fwg::Gfx::Image visualiseCountries(
     const std::map<std::string, std::shared_ptr<Country>> &countries);
 
 } // namespace Arda::Gfx
+
+namespace Arda::Gfx {
+Fwg::Gfx::Image displayTerrainTypes(
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
+    int width, int height, const std::map<std::string, Fwg::Gfx::Colour> &palette);
+}

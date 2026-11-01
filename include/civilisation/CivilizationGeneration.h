@@ -77,7 +77,8 @@ void deriveDevelopment(
     const std::vector<std::shared_ptr<ArdaContinent>> &continents);
 void postProcessDevelopment(
     const std::vector<std::shared_ptr<ArdaRegion>> &regions);
-void loadPopulation(
+// Returns the eligible density-times-area sum used for normalization.
+double loadPopulation(
     const Fwg::Gfx::Image &populationMap,
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,

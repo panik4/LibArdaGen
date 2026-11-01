@@ -25,7 +25,7 @@ void ArdaGen::completeLocationUpdate(
   using Fwg::Civilization::Location;
   std::set<const Location *> newObjects;
   for (const auto &location : created) newObjects.insert(location.get());
-  resetGeneratedLanguageWords(civData);
+  resetGeneratedLanguageWords(ardaData.civData);
   for (const auto &region : ardaData.areaData.regions) {
     const auto culture = region->getPrimaryCulture();
     const auto language = culture ? culture->language : nullptr;

@@ -313,4 +313,15 @@ Fwg::Gfx::Image visualiseCountries(
   return countryBmp;
 }
 
+Fwg::Gfx::Image displayTerrainTypes(
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
+    int width, int height, const std::map<std::string, Fwg::Gfx::Colour> &palette) {
+  Fwg::Gfx::Image image(width, height, 24);
+  for (const auto &province : provinces) {
+    const auto colour = palette.at(province->terrainType);
+    for (int pixel : province->pixels)
+      image.setColourAtIndex(pixel, colour);
+  }
+  return image;
+}
 } // namespace Arda::Gfx

@@ -1,7 +1,9 @@
+#include <sstream>
+#include <set>
 #include "countries/CountryGen.h"
 
 namespace Arda::Countries {
-std::shared_ptr<ArdaRegion> &
+std::shared_ptr<ArdaRegion>
 findStartRegion(std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
   std::vector<std::shared_ptr<ArdaRegion>> freeRegions;
   for (const auto &ardaRegion : ardaRegions)
@@ -12,10 +14,10 @@ findStartRegion(std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
       freeRegions.push_back(ardaRegion);
 
   if (freeRegions.size() == 0)
-    return ardaRegions[0];
+    return nullptr;
 
   const auto &startRegion = Fwg::Utils::Random::selectRandom(freeRegions);
-  return ardaRegions[startRegion->ID];
+  return startRegion;
 }
 
 void generateCountries(
@@ -25,6 +27,8 @@ void generateCountries(
     std::map<std::string, std::shared_ptr<Country>> &countries,
     std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
     Civilization::CivilizationData &civData, Arda::Names::NameData &nData) {
+  if (numCountries <= 0)
+    throw std::invalid_argument("Country count must be positive");
   countries.clear();
   // return state of disallowed tokens to original, as we might have modified it
   nData.disallowedTokens = nData.originalDisallowedTokens;
@@ -70,6 +74,8 @@ void distributeCountries(
     auto &country = countryEntry.second;
     country->ownedRegions.clear();
     auto startRegion(findStartRegion(ardaRegions));
+    if (!startRegion)
+      break;
     if (startRegion->assigned || startRegion->isSea() || startRegion->isLake())
       continue;
     country->assignRegions(6, ardaRegions, startRegion, ardaProvinces);
@@ -79,10 +85,13 @@ void distributeCountries(
     // and counting the number of provinces with the same culture
     country->gatherCultureShares();
     auto culture = country->getPrimaryCulture();
-    if (culture == nullptr) {
+    if (!culture || !culture->language) {
       Fwg::Utils::Logging::logLine("No culture found for country " +
                                    country->tag +
-                                   ", cannot give meaningful name");
+                                   ", using fallback name");
+      country->name = "Country " + std::to_string(country->ID);
+      country->adjective = country->name;
+      country->tag = Arda::Names::generateTag(country->name, nData.disallowedTokens);
     } else {
       auto language = culture->language;
       country->name = language->generateGenericCapitalizedWord();
@@ -98,14 +107,27 @@ void distributeCountries(
   }
   Fwg::Utils::Logging::logLine("Distributing Assigning Regions");
 
-  if (countries.size()) {
+  if (std::any_of(ardaRegions.begin(), ardaRegions.end(),
+      [](const auto &r) { return r && r->assigned && r->owner; })) {
     for (auto &ardaRegion : ardaRegions) {
       if (!ardaRegion->isSea() && !ardaRegion->assigned &&
           !ardaRegion->isLake() &&
           !ardaRegion->topographyTypes.count(
               Arda::Civilization::TopographyType::WASTELAND)) {
-        auto gR = Fwg::Utils::Proc::getNearestAssignedLand(
-            ardaRegions, ardaRegion, config.width, config.height);
+        std::shared_ptr<ArdaRegion> gR;
+        double closest = std::numeric_limits<double>::max();
+        for (const auto &candidate : ardaRegions) {
+          if (!candidate->assigned || !candidate->owner || candidate->isSea() || candidate->isLake())
+            continue;
+          const double distance = Fwg::Utils::Math::getDistance(
+              ardaRegion->position.weightedCenter, candidate->position.weightedCenter, config.width);
+          if (distance < closest) {
+            closest = distance;
+            gR = candidate;
+          }
+        }
+        if (!gR)
+          continue;
         gR->owner->addRegion(ardaRegion);
         ardaRegion->owner = gR->owner;
         ardaRegion->cores.push_back(gR->owner);
@@ -145,13 +167,16 @@ void evaluateCountryNeighbours(
 
       for (const auto &neighbourRegion : gR->neighbours) {
         // TO DO: Investigate rare crash issue with index being out of range
+        if (!neighbourRegion || neighbourRegion->ID < 0 ||
+            neighbourRegion->ID >= ardaRegions.size())
+          throw std::runtime_error("Invalid neighbouring region ID");
         auto neighbourCountry = ardaRegions[neighbourRegion->ID]->owner;
         if (neighbourCountry == nullptr)
           continue;
         if (neighbourRegion->ID < ardaRegions.size() &&
             neighbourCountry->tag != c.second->tag) {
-          c.second->neighbourCountries.insert(neighbourCountry);
-          c.second->neighbours.push_back(neighbourCountry);
+          if (c.second->neighbourCountries.insert(neighbourCountry).second)
+            c.second->neighbours.push_back(neighbourCountry);
         }
       }
     }
@@ -168,25 +193,51 @@ void loadCountriesFromText(
 
   int counter = 0;
   // countries.clear();
-  std::vector<std::string> mappingFileLines;
+
   Fwg::Utils::ColourTMap<std::vector<std::string>> inputCountryMap;
-  try {
-    mappingFileLines = Fwg::Parsing::splitLines(countryMappings);
-    for (auto &line : mappingFileLines) {
+  std::set<std::string> tags;
+  std::istringstream lines(countryMappings);
+  std::string line;
+  int lineNumber = 0;
+  while (std::getline(lines, line)) {
+    ++lineNumber;
+    const auto first = line.find_first_not_of(" \t\r");
+    if (first == std::string::npos || line[first] == '#')
+      continue;
+    try {
       auto tokens = Fwg::Parsing::getTokens(line, ';');
-      auto colour = Fwg::Gfx::Colour(std::stoi(tokens[0]), std::stoi(tokens[1]),
-                                     std::stoi(tokens[2]));
+      if (tokens.size() < 6 || tokens[3].empty())
+        throw std::invalid_argument("Expected RGB, tag, name and adjective");
+      for (int i = 0; i < 3; ++i) {
+        size_t used = 0;
+        const int value = std::stoi(tokens[i], &used);
+        if (used != tokens[i].size() || value < 0 || value > 255)
+          throw std::invalid_argument("Invalid colour component");
+      }
+      if (!tags.insert(tokens[3]).second)
+        throw std::invalid_argument("Duplicate country tag");
+      auto probe = factory();
+      probe->importLine(tokens);
+      const auto colour = Fwg::Gfx::Colour(std::stoi(tokens[0]),
+          std::stoi(tokens[1]), std::stoi(tokens[2]));
+      if (inputCountryMap.contains(colour))
+        throw std::invalid_argument("Duplicate country colour");
       inputCountryMap.setValue(colour, tokens);
+    } catch (const std::exception &e) {
+      throw std::runtime_error("Country input line " + std::to_string(lineNumber) +
+                               ": " + e.what());
     }
-  } catch (std::exception &e) {
-    Fwg::Utils::Logging::logLine(
-        "Exception while parsing country input, ", e.what(),
-        " continuing with randomly generated countries");
   }
 
   Fwg::Utils::ColourTMap<std::shared_ptr<Country>> existingCountryMap;
   for (auto &country : countries) {
     existingCountryMap.setValue(country.second->colour, country.second);
+  }
+
+  for (const auto &[key, country] : countries) {
+    counter = std::max(counter, country->ID + 1);
+    if (!inputCountryMap.contains(country->colour) && tags.contains(country->tag))
+      throw std::runtime_error("Country tag collides with an existing country");
   }
 
   // now we check if we already have countries that exist with this colour. This
@@ -220,9 +271,18 @@ void loadCountriesFromText(
       country->colour = colour;
       country->importLine(tokens);
       country->flag = Gfx::Flag(82, 52, country->ideology);
-      countries.insert({country->tag, country});
+      countries.insert({"__import_" + std::to_string(country->ID), country});
     }
   }
+
+  std::map<std::string, std::shared_ptr<Country>> rekeyed;
+  for (const auto &[key, country] : countries) {
+    rekeyed.emplace(country->tag, country);
+    for (const auto &region : country->ownedRegions)
+      for (const auto &province : region->ardaProvinces)
+        province->owner = country->tag;
+  }
+  countries.swap(rekeyed);
 }
 
 void loadCountries(const Arda::Utils::GenerationAge &generationAge,
@@ -232,6 +292,10 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
                    Civilization::CivilizationData &civData,
                    Arda::Names::NameData &nData,
                    const Fwg::Gfx::Image &inputImage) {
+  if (!inputImage.size() || inputImage.width() != Fwg::Cfg::Values().width ||
+      inputImage.height() != Fwg::Cfg::Values().height ||
+      inputImage.size() != Fwg::Cfg::Values().processingArea)
+    throw std::invalid_argument("Country image dimensions do not match map");
   int counter = 0;
   countries.clear();
   for (const auto &region : ardaRegions) {
@@ -298,24 +362,30 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
   for (auto &country : countries) {
     country.second->gatherCultureShares();
     auto culture = country.second->getPrimaryCulture();
-    auto language = culture->language;
+    auto language = culture ? culture->language : nullptr;
+    if (!language) {
+      country.second->name = "Country " + std::to_string(country.second->ID);
+      country.second->adjective = country.second->name;
+      country.second->tag = Arda::Names::generateTag(country.second->name, nData.disallowedTokens);
+    }
     // only generate name and tag if this country was not in the input
     // mappings
-    if (!country.second->name.size()) {
+    if (language && !country.second->name.size()) {
       country.second->name = language->generateGenericCapitalizedWord();
       country.second->tag = Arda::Names::generateTag(country.second->name,
                                                      nData.disallowedTokens);
     }
-    country.second->adjective =
-        language->getAdjectiveForm(country.second->name);
+    if (language)
+      country.second->adjective =
+          language->getAdjectiveForm(country.second->name);
     for (auto &region : country.second->ownedRegions) {
       region->owner = country.second;
       region->cores.push_back(country.second);
       region->claims.push_back(
           {country.second, ClaimSource::HistoricalOwnership});
     }
-    generateCountrySpecifics(generationAge, countries);
   }
+  generateCountrySpecifics(generationAge, countries);
 }
 
 void deriveCountries(
@@ -326,6 +396,8 @@ void deriveCountries(
     std::map<std::string, std::shared_ptr<Country>> &countries,
     std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
     Civilization::CivilizationData &civData, Arda::Names::NameData &nData) {
+  if (simulationExport.polities.empty())
+    throw std::invalid_argument("Generate simulation data first");
   (void)numCountries;
   (void)civData;
   countries.clear();
@@ -491,6 +563,11 @@ void generateCountrySpecifics(
     }
     // naval focus goes from 0-50%. If we have a lot of coastal regions, we
     // focus on naval
+    if (country->ownedRegions.empty()) {
+      country->airFocus = country->navalFocus = country->landFocus = 0.0;
+      continue;
+    }
+    country->airFocus = 0.0;
     country->navalFocus = std::clamp(
         (coastalRegions / country->ownedRegions.size() * 100.0), 0.0, 50.0);
     // only allow air focus in world war age
@@ -503,5 +580,15 @@ void generateCountrySpecifics(
     // land focus is the rest
     country->landFocus = 100.0 - country->navalFocus - country->airFocus;
   }
+
+  std::map<std::string, std::shared_ptr<Country>> rekeyed;
+  for (const auto &[key, country] : countries) {
+    if (!rekeyed.emplace(country->tag, country).second)
+      throw std::runtime_error("Duplicate generated country tag");
+    for (const auto &region : country->ownedRegions)
+      for (const auto &province : region->ardaProvinces)
+        province->owner = country->tag;
+  }
+  countries.swap(rekeyed);
 }
 } // namespace Arda::Countries

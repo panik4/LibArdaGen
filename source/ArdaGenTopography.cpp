@@ -7,14 +7,14 @@
 #include "utils/Logging.h"
 namespace Logging = Fwg::Utils::Logging;
 namespace Arda {
-Fwg::Gfx::Image ArdaGen::mapTerrain() {
-  return Fwg::Gfx::Image(Fwg::Cfg::Values().width, Fwg::Cfg::Values().height, 24);
+void ArdaGen::mapTerrain() {
 }
 
 void ArdaGen::refreshTerrain() {
+  economyDataChanged();
   Civilization::updateTopographyClassifications(ardaData.civLayer,
                                                ardaData.areaData.regions);
-  typeMap = mapTerrain();
+  mapTerrain();
 }
 
 void ArdaGen::genNaturalFeatures() {

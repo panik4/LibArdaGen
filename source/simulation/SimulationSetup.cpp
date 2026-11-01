@@ -164,7 +164,7 @@ void initializeWorld(const Configuration &configuration,
                                  superRegion.neighbours.end());
   }
 
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: superregion initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - superRegionStart)
@@ -182,7 +182,7 @@ void initializeWorld(const Configuration &configuration,
     std::swap(shuffledProvinceIds[index - 1], shuffledProvinceIds[swapIndex]);
   }
   const auto seedCount = std::min<size_t>(1000, shuffledProvinceIds.size());
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup: assigning initial territory (provinces=",
       provinceIds.size(), ", seeds=", seedCount, ")");
   std::map<ProvinceId, PolityId> provinceOwners;
@@ -245,7 +245,7 @@ void initializeWorld(const Configuration &configuration,
   }
   run.nextPolity = static_cast<PolityId>(polityProvinces.size());
 
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: initial territory allocation = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - territoryStart)
@@ -293,7 +293,7 @@ void initializeWorld(const Configuration &configuration,
     createPolity.lastTraitEra = PoliticalEra::AncientClassical;
     run.append(std::move(createPolity));
   }
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: polity initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - polityStart)
@@ -352,7 +352,7 @@ void initializeWorld(const Configuration &configuration,
                 NoPolity, NoPolity, -1, NoReligion, environmentalCapacity, 0.0,
                 "initial carrying capacity"});
   }
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: province initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - provinceStart)
@@ -364,7 +364,7 @@ void initializeWorld(const Configuration &configuration,
                 regionId, NoPolity, NoPolity, -1, NoReligion,
                 static_cast<double>(static_cast<int>(RegionalPhase::Neutral)),
                 0.0, "initial regional phase"});
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: regional phase initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - regionalPhaseStart)

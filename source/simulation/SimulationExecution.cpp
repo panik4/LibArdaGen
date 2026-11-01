@@ -50,7 +50,7 @@ void simulateYears(const Configuration &configuration,
   const auto snapshotStart = std::chrono::steady_clock::now();
   polity::captureTimelineSnapshot(configuration.startYear, run.normalized,
                                   run.state, run.result.polityTimeline);
-  Fwg::Utils::Logging::logLine(
+  Fwg::Utils::Logging::logLineLevel(1,
       "History setup timing: initial timeline snapshot = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - snapshotStart)
