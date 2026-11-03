@@ -1,5 +1,8 @@
 #include "simulation/SimulationWarfare.h"
 #include "simulation/SimulationState.h"
+#include "simulation/SimulationDiplomacy.h"
+#include "simulation/SimulationHoldingGeography.h"
+#include "simulation/SimulationTerritory.h"
 
 #include "RandNum.h"
 
@@ -8,6 +11,21 @@
 #include <limits>
 #include <set>
 #include <span>
+#include <tuple>
+
+namespace Arda::Simulation::detail {
+double countryCountWarMultiplier(size_t initialCount, size_t currentCount,
+                                 size_t targetCount, double progress) {
+  const auto initial = static_cast<double>(std::max<size_t>(1, initialCount));
+  const auto target = static_cast<double>(std::max<size_t>(1, targetCount));
+  const auto desired = initial * std::pow(target / initial,
+                                          std::clamp(progress, 0.0, 1.0));
+  const auto ratio = static_cast<double>(currentCount) / desired;
+  const auto pressure = std::clamp((ratio - 1.2) / 0.2, 0.0, 1.0) -
+                        std::clamp((0.8 - ratio) / 0.2, 0.0, 1.0);
+  return 1.0 + (pressure >= 0.0 ? 3.0 : 0.5) * pressure;
+}
+}
 
 namespace Arda::Simulation::warfare {
 namespace {
@@ -33,7 +51,7 @@ landWarRangeForYear(const Arda::Simulation::Year simulationYear,
 
 PolityReachability buildPolityReachability(
     const detail::NormalizedInput &normalized, const State &state,
-    std::span<const PolityId> activePolities, double maritimeRange) {
+    std::span<const PolityId> activePolities, double maritimeRange, Year year) {
   // Rows follow activePolities; target values retain their original polity IDs.
   PolityReachability reachability(activePolities.size());
   std::vector<unsigned char> seen(state.polities.size(), 0);
@@ -42,6 +60,9 @@ PolityReachability buildPolityReachability(
     auto &targets = reachability[index];
     for (const auto sourceId : state::coastalProvincesOf(state, polityId)) {
       if (sourceId < 0)
+        continue;
+      const auto *source = state::findProvince(state, sourceId);
+      if (!source || state::integrationAt(*source, year) < 0.6)
         continue;
       const auto routes = normalized.seaRoutesFrom.find(sourceId);
       if (routes == normalized.seaRoutesFrom.end())
@@ -121,85 +142,153 @@ BorderOwners gatherBorders(PolityId attacker,
 }
 
 struct ConnectivityScratch {
-  std::vector<unsigned char> remaining;
-  std::vector<ProvinceId> touched;
-  std::vector<ProvinceId> frontier;
+  std::vector<unsigned char> removed;
+  std::vector<uint32_t> visited;
+  std::vector<ProvinceId> touched, frontier, component, boundary;
+  uint32_t generation = 0;
 };
 
-bool territoryRemainsContiguous(
-    PolityId owner, ProvinceId removedProvince,
-    std::span<const ProvinceId> territory,
+// Each connected piece being removed joined its surviving boundary neighbours.
+// It creates a new split exactly when those neighbours cease to be connected.
+// Search only as far as needed to connect the boundary, ignoring other holdings.
+bool removalPreservesComponents(
+    std::span<const ProvinceId> removed,
     const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
     const std::vector<ProvinceState> &provinces, ConnectivityScratch &scratch) {
-  for (const auto provinceId : scratch.touched)
-    scratch.remaining[static_cast<std::size_t>(provinceId)] = 0;
-  scratch.remaining.resize(provinces.size(), 0);
+  for (auto id : scratch.touched) scratch.removed[id] = 0;
+  scratch.removed.resize(provinces.size(), 0);
+  scratch.visited.resize(provinces.size(), 0);
   scratch.touched.clear();
-  scratch.frontier.clear();
-
-  // The phase-start territory can contain provinces transferred earlier in
-  // this settlement. Only current ownership participates in connectivity.
-  for (const auto provinceId : territory) {
-    const auto &province = provinces.at(static_cast<std::size_t>(provinceId));
-    if (province.initialized && province.owner == owner &&
-        provinceId != removedProvince) {
-      scratch.remaining[static_cast<std::size_t>(provinceId)] = 1;
-      scratch.touched.push_back(provinceId);
-    }
+  for (auto id : removed) {
+    if (id < 0 || static_cast<size_t>(id) >= provinces.size() ||
+        !provinces[id].initialized)
+      continue;
+    scratch.removed[id] = 1;
+    scratch.touched.push_back(id);
   }
-  if (scratch.touched.size() < 2)
-    return true;
-
-  const auto seed = scratch.touched.front();
-  scratch.remaining[static_cast<std::size_t>(seed)] = 0;
-  scratch.frontier.push_back(seed);
-  std::size_t visited = 1;
-  while (!scratch.frontier.empty()) {
-    const auto provinceId = scratch.frontier.back();
-    scratch.frontier.pop_back();
-    for (const auto neighbourId : neighbours.at(provinceId)) {
-      if (neighbourId < 0 ||
-          static_cast<std::size_t>(neighbourId) >= scratch.remaining.size() ||
-          !scratch.remaining[static_cast<std::size_t>(neighbourId)])
-        continue;
-      scratch.remaining[static_cast<std::size_t>(neighbourId)] = 0;
-      scratch.frontier.push_back(neighbourId);
-      ++visited;
+  for (auto seed : scratch.touched) {
+    if (scratch.removed[seed] != 1) continue;
+    const auto owner = provinces[seed].owner;
+    scratch.component = {seed};
+    scratch.boundary.clear();
+    scratch.removed[seed] = 2;
+    while (!scratch.component.empty()) {
+      const auto id = scratch.component.back();
+      scratch.component.pop_back();
+      const auto adjacent = neighbours.find(id);
+      if (adjacent == neighbours.end()) continue;
+      for (auto next : adjacent->second) {
+        if (next < 0 || static_cast<size_t>(next) >= provinces.size() ||
+            !provinces[next].initialized || provinces[next].owner != owner)
+          continue;
+        if (!scratch.removed[next]) scratch.boundary.push_back(next);
+        else if (scratch.removed[next] == 1) {
+          scratch.removed[next] = 2;
+          scratch.component.push_back(next);
+        }
+      }
     }
+    auto &boundary = scratch.boundary;
+    std::sort(boundary.begin(), boundary.end());
+    boundary.erase(std::unique(boundary.begin(), boundary.end()), boundary.end());
+    if (boundary.size() < 2) continue;
+    if (++scratch.generation == 0) {
+      std::fill(scratch.visited.begin(), scratch.visited.end(), 0);
+      ++scratch.generation;
+    }
+    const auto generation = scratch.generation;
+    scratch.frontier = {boundary.front()};
+    scratch.visited[boundary.front()] = generation;
+    size_t reached = 1;
+    for (size_t head = 0; head < scratch.frontier.size() && reached < boundary.size(); ++head) {
+      const auto adjacent = neighbours.find(scratch.frontier[head]);
+      if (adjacent == neighbours.end()) continue;
+      for (auto next : adjacent->second) {
+        if (next < 0 || static_cast<size_t>(next) >= provinces.size() ||
+            !provinces[next].initialized || provinces[next].owner != owner ||
+            scratch.removed[next] || scratch.visited[next] == generation)
+          continue;
+        scratch.visited[next] = generation;
+        scratch.frontier.push_back(next);
+        reached += std::binary_search(boundary.begin(), boundary.end(), next);
+      }
+    }
+    if (reached != boundary.size()) return false;
   }
-  return visited == scratch.touched.size();
+  return true;
+}
+
+struct SettlementGraph {
+  struct Unit {
+    size_t provinceBegin, provinceCount;
+    size_t neighbourBegin = 0, neighbourCount = 0;
+  };
+  std::vector<Unit> units;
+  std::vector<ProvinceId> provinces;
+  std::vector<size_t> neighbours, provinceUnit;
+
+  std::span<const ProvinceId> provincesOf(const Unit &unit) const {
+    return std::span(provinces).subspan(unit.provinceBegin, unit.provinceCount);
+  }
+  std::span<const size_t> neighboursOf(const Unit &unit) const {
+    return std::span(neighbours).subspan(unit.neighbourBegin, unit.neighbourCount);
+  }
+};
+
+SettlementGraph buildSettlementGraph(
+    bool regions, const detail::NormalizedInput &normalized, const State &state) {
+  SettlementGraph graph;
+  graph.provinceUnit.resize(state.provinces.size(), std::numeric_limits<size_t>::max());
+  graph.provinces.reserve(state.provinces.size());
+  graph.units.reserve(regions ? normalized.regions.size() : normalized.provinces.size());
+  const auto append = [&](std::span<const ProvinceId> provinces) {
+    const auto first = graph.provinces.size();
+    for (auto id : provinces)
+      if (state::findProvince(state, id)) {
+        graph.provinceUnit[id] = graph.units.size();
+        graph.provinces.push_back(id);
+      }
+    if (graph.provinces.size() != first)
+      graph.units.push_back({first, graph.provinces.size() - first});
+  };
+  if (!regions) {
+    for (ProvinceId id = 0; id < static_cast<ProvinceId>(state.provinces.size()); ++id)
+      if (state::findProvince(state, id)) append(std::span(&id, 1));
+  } else if (!normalized.regions.empty()) {
+    for (const auto &[region, provinces] : normalized.regions) append(provinces);
+  } else {
+    // Direct warfare callers may supply province-region mappings without
+    // materializing the normalized region lists.
+    std::map<RegionId, std::vector<ProvinceId>> grouped;
+    for (ProvinceId id = 0; id < static_cast<ProvinceId>(state.provinces.size()); ++id)
+      if (state::findProvince(state, id))
+        grouped[normalized.provinceRegions.at(id)].push_back(id);
+    for (const auto &[region, provinces] : grouped) append(provinces);
+  }
+  graph.neighbours.reserve(graph.units.size() * 4);
+  for (size_t index = 0; index < graph.units.size(); ++index) {
+    auto &unit = graph.units[index];
+    const auto first = graph.neighbours.size();
+    for (auto id : graph.provincesOf(unit)) {
+      const auto found = normalized.neighbours.find(id);
+      if (found == normalized.neighbours.end()) continue;
+      for (auto next : found->second)
+        if (state::findProvince(state, next)) {
+          const auto target = graph.provinceUnit[next];
+          if (target != index && target != std::numeric_limits<size_t>::max())
+            graph.neighbours.push_back(target);
+        }
+    }
+    auto begin = graph.neighbours.begin() + first;
+    std::sort(begin, graph.neighbours.end());
+    graph.neighbours.erase(std::unique(begin, graph.neighbours.end()), graph.neighbours.end());
+    unit.neighbourBegin = first;
+    unit.neighbourCount = graph.neighbours.size() - first;
+  }
+  return graph;
 }
 
 } // namespace
-
-double expansionBorderScore(
-    ProvinceId targetProvince, PolityId attacker,
-    const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
-    const std::vector<ProvinceState> &provinces) {
-  const auto &targetNeighbours = neighbours.at(targetProvince);
-  double score = static_cast<double>(targetNeighbours.size());
-  for (const auto neighbourId : targetNeighbours) {
-    const auto &neighbour = provinces.at(static_cast<std::size_t>(neighbourId));
-    if (neighbour.initialized && neighbour.owner == attacker)
-      score += 3.0;
-
-    size_t attackerNeighbours = 0;
-    size_t foreignNeighbours = 0;
-    for (const auto surroundingId : neighbours.at(neighbourId)) {
-      const auto &surrounding =
-          provinces.at(static_cast<std::size_t>(surroundingId));
-      if (surrounding.initialized && surrounding.owner == attacker)
-        ++attackerNeighbours;
-      else if (surrounding.initialized && surrounding.owner == neighbour.owner)
-        ++foreignNeighbours;
-    }
-    if (foreignNeighbours > 0 && attackerNeighbours + 1 >= foreignNeighbours)
-      score -= 8.0;
-    if (foreignNeighbours == 1 && attackerNeighbours > 0)
-      score -= 12.0;
-  }
-  return score;
-}
 
 double
 expansionTargetWeakness(PolityId attacker, PolityId defender,
@@ -216,19 +305,71 @@ expansionTargetWeakness(PolityId attacker, PolityId defender,
       attackerScore / std::max(1.0, attackerScore + defenderScore), 0.0, 1.0);
 }
 
+bool acquisitionPreservesComponents(
+    std::span<const ProvinceId> acquired, PolityId recipient, bool landing,
+    const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
+    const std::vector<ProvinceState> &provinces) {
+  std::set<ProvinceId> remaining(acquired.begin(), acquired.end());
+  size_t detached = 0;
+  while (!remaining.empty()) {
+    std::vector<ProvinceId> component{*remaining.begin()};
+    remaining.erase(component.front());
+    bool attached = false;
+    for (size_t head = 0; head < component.size(); ++head) {
+      auto adjacent = neighbours.find(component[head]);
+      if (adjacent == neighbours.end()) continue;
+      for (auto next : adjacent->second) {
+        if (remaining.erase(next)) component.push_back(next);
+        if (next >= 0 && static_cast<size_t>(next) < provinces.size() &&
+            provinces[next].initialized && provinces[next].owner == recipient) attached = true;
+      }
+    }
+    if (!attached && (!landing || ++detached > 1)) return false;
+    // A landing establishes one connected holding, never scattered pieces.
+    if (landing && !remaining.empty()) return false;
+  }
+  return true;
+}
+
+std::optional<PolityId> consolidationOwner(
+    std::span<const ProvinceId> region,
+    const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
+    const std::vector<ProvinceState> &provinces, std::span<const PolityId> excluded) {
+  std::map<PolityId, size_t> counts;
+  for (auto id : region) if (provinces[id].initialized && provinces[id].owner >= 0)
+    ++counts[provinces[id].owner];
+  std::vector<std::pair<PolityId, size_t>> candidates(counts.begin(), counts.end());
+  std::sort(candidates.begin(), candidates.end(), [](auto a, auto b) {
+    return a.second != b.second ? a.second > b.second : a.first < b.first;
+  });
+  for (auto [owner, count] : candidates) {
+    if (std::find(excluded.begin(), excluded.end(), owner) != excluded.end()) continue;
+    std::vector<ProvinceId> acquired;
+    for (auto id : region) if (provinces[id].initialized && provinces[id].owner != owner)
+      acquired.push_back(id);
+    if (acquisitionPreservesComponents(acquired, owner, false, neighbours, provinces) &&
+        remainsContiguousAfterConquest(acquired, neighbours, provinces)) return owner;
+  }
+  return {};
+}
+
+bool remainsContiguousAfterConquest(
+    std::span<const ProvinceId> removedProvinces,
+    const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
+    const std::vector<ProvinceState> &provinces) {
+  ConnectivityScratch scratch;
+  return removalPreservesComponents(removedProvinces, neighbours, provinces, scratch);
+}
+
 bool remainsContiguousAfterConquest(
     PolityId owner, ProvinceId removedProvince,
     const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours,
     const std::vector<ProvinceState> &provinces) {
-  std::vector<ProvinceId> territory;
-  territory.reserve(provinces.size());
-  for (ProvinceId provinceId = 0;
-       provinceId < static_cast<ProvinceId>(provinces.size()); ++provinceId)
-    if (provinces[static_cast<std::size_t>(provinceId)].initialized &&
-        provinces[static_cast<std::size_t>(provinceId)].owner == owner)
-      territory.push_back(provinceId);
+  if (removedProvince < 0 || static_cast<size_t>(removedProvince) >= provinces.size() ||
+      !provinces[removedProvince].initialized || provinces[removedProvince].owner != owner)
+    return true;
   ConnectivityScratch scratch;
-  return territoryRemainsContiguous(owner, removedProvince, territory,
+  return removalPreservesComponents(std::span(&removedProvince, 1),
                                     neighbours, provinces, scratch);
 }
 
@@ -341,9 +482,28 @@ PolityId selectDefender(
     Year nextYear, double landWarRange, double maritimeRange,
     std::span<const PolityId> maritimeTargets, bool navalChecksEnabled,
     bool &representativePairLogged, NavalDiagnostics &diagnostics,
-    const std::vector<CapitalCacheEntry> &capitalCache) {
+    const std::vector<CapitalCacheEntry> &capitalCache,
+    ProvinceId &selectedObjective, const geography::Distances &cores,
+    territory::HomeCosts &homeCosts, const SettlementGraph &graph) {
   PolityId defenderId = NoPolity;
   std::vector<std::pair<PolityId, double>> candidates;
+  std::map<PolityId, ProvinceId> objectives;
+  std::map<ProvinceId, double> landingDistances;
+  if (navalChecksEnabled && maritimeRange > 0) {
+    for (auto port : state::coastalProvincesOf(state, attackerId)) {
+      const auto *source = state::findProvince(state, port);
+      if (!source || source->owner != attackerId || !source->coastal || state::integrationAt(*source, nextYear) < 0.6) continue;
+      const auto routes = normalized.seaRoutesFrom.find(port);
+      if (routes == normalized.seaRoutesFrom.end()) continue;
+      for (const auto &route : routes->second) {
+        if (route.distance > maritimeRange) break;
+        const auto *target = state::findProvince(state, route.provinceId);
+        if (!target || !target->coastal) continue;
+        auto [it, inserted] = landingDistances.emplace(route.provinceId, route.distance);
+        if (!inserted) it->second = std::min(it->second, route.distance);
+      }
+    }
+  }
   const std::span<const PolityId> candidateIds =
       nextYear < configuration.maritimeExpansionStartYear
           ? std::span<const PolityId>(borders.discoveryOrder)
@@ -356,6 +516,12 @@ PolityId selectDefender(
         committed[static_cast<std::size_t>(candidateId)] ||
         candidateTerritory.empty())
       continue;
+    const auto attackerOverlord = diplomacy::overlordOf(state, attackerId);
+    const auto candidateOverlord = diplomacy::overlordOf(state, candidateId);
+    if (diplomacy::allied(state, attackerId, candidateId) ||
+        attackerOverlord == candidateId || candidateOverlord == attackerId ||
+        (attackerOverlord != NoPolity && attackerOverlord == candidateOverlord))
+      continue;
     if (attackerId < 0 || candidateId < 0 ||
         static_cast<std::size_t>(attackerId) >= capitalCache.size() ||
         static_cast<std::size_t>(candidateId) >= capitalCache.size())
@@ -366,20 +532,13 @@ PolityId selectDefender(
         capitalCache[static_cast<std::size_t>(candidateId)];
     if (!attackerCapital.province || !candidateCapital.province)
       continue;
-    const auto distance = provinceCenterDistance(*attackerCapital.province,
-                                                 *candidateCapital.province);
-    const auto sharedLandMass =
-        attackerCapital.landMassID >= 0 && candidateCapital.landMassID >= 0 &&
-        attackerCapital.landMassID == candidateCapital.landMassID;
     const bool capitalsHaveDifferentLandmasses =
         attackerCapital.landMassID >= 0 && candidateCapital.landMassID >= 0 &&
         attackerCapital.landMassID != candidateCapital.landMassID;
     const auto directLandBorder = borders.contains(candidateId);
-    if ((sharedLandMass || directLandBorder) && distance > landWarRange)
-      continue;
 
     bool maritimeConnection = false;
-    if (navalChecksEnabled && maritimeRange > 0.0 && !sharedLandMass) {
+    if (navalChecksEnabled && maritimeRange > 0.0) {
       maritimeConnection = std::binary_search(
           maritimeTargets.begin(), maritimeTargets.end(), candidateId);
     }
@@ -431,10 +590,62 @@ PolityId selectDefender(
     }
     const auto geographicallyReachable =
         navalChecksEnabled
-            ? (sharedLandMass || directLandBorder || maritimeConnection)
-            : (sharedLandMass || directLandBorder);
-    if (geographicallyReachable)
-      candidates.emplace_back(candidateId, 10.0 * directLandBorder + 1.0);
+            ? (directLandBorder || maritimeConnection)
+            : directLandBorder;
+    if (geographicallyReachable) {
+      double bestScore = -1.0;
+      ProvinceId best = -1;
+      for (auto id : candidateTerritory) {
+        double distance = std::numeric_limits<double>::infinity();
+        double contact = 0, edges = 0;
+        const auto adjacent = normalized.neighbours.find(id);
+        if (adjacent != normalized.neighbours.end()) for (auto next : adjacent->second) {
+          ++edges;
+          const auto found = cores.find(next);
+          if (found != cores.end()) {
+            ++contact;
+            distance = std::min(distance, found->second + geography::edge(next, id, state));
+          }
+        }
+        double score = geography::cohesion(distance, landWarRange, edges ? contact / edges : 0.0);
+        double seaObjectiveDistance = std::numeric_limits<double>::infinity();
+        if (!directLandBorder && maritimeConnection) {
+          const auto landing = landingDistances.find(id);
+          if (landing != landingDistances.end()) {
+            seaObjectiveDistance = landing->second;
+            score = std::max(score, std::exp(-landing->second / std::max(1.0, maritimeRange)) * 0.25);
+          }
+        }
+        if (contact == 0 && score <= 0.0) continue;
+        auto bundle = graph.provincesOf(graph.units[graph.provinceUnit[id]]);
+        const std::vector<ProvinceId> individual{id};
+        if (std::any_of(bundle.begin(), bundle.end(), [&](auto province) {
+          const auto owner = state.provinces[province].owner;
+          return owner != attackerId && owner != candidateId;
+        })) bundle = individual;
+        const auto acquisitionCost = contact > 0
+            ? 1.0 + distance / std::max(1.0, landWarRange) + 1.0 - contact / std::max(1.0, edges)
+            : 1.5 + seaObjectiveDistance / std::max(1.0, maritimeRange);
+        double factor;
+        if (!directLandBorder && std::all_of(bundle.begin(), bundle.end(), [&](auto province) {
+          return state.provinces[province].owner == candidateId;
+        })) {
+          auto &cached = homeCosts.remoteFactors[candidateId];
+          const auto unit = graph.provinceUnit[id];
+          const auto found = cached.find(unit);
+          factor = found == cached.end() ? cached.emplace(unit,
+              territory::concessionFactor(bundle, attackerId, nextYear, landWarRange,
+                  maritimeRange, state, normalized, &homeCosts)).first->second : found->second;
+        } else factor = territory::concessionFactor(bundle, attackerId, nextYear, landWarRange,
+            maritimeRange, state, normalized, &homeCosts);
+        score /= territory::concessionCost(acquisitionCost, factor);
+        if (score > bestScore && (contact > 0 || score > 0)) { bestScore = score; best = id; }
+      }
+      if (best >= 0) {
+        objectives[candidateId] = best;
+        candidates.emplace_back(candidateId, (10.0 * directLandBorder + 1.0) * std::max(1e-12, bestScore));
+      }
+    }
   }
   if (!candidates.empty()) {
     const auto totalWeight =
@@ -446,6 +657,7 @@ PolityId selectDefender(
     for (const auto &[candidateId, weight] : candidates) {
       if (selection < weight) {
         defenderId = candidateId;
+        selectedObjective = objectives.at(candidateId);
         break;
       }
       selection -= weight;
@@ -454,52 +666,116 @@ PolityId selectDefender(
   return defenderId;
 }
 
+// One objective and fixed ownership for the lifetime of a campaign. Diplomatic
+// events during alliance formation do not change these travel costs.
+struct CampaignSupport {
+  const State &state;
+  const detail::NormalizedInput &normalized;
+  Year year;
+  double landRange, maritimeRange;
+  ProvinceId objective;
+  std::map<PolityId, geography::Distances> distances;
+
+  const geography::Distances &get(PolityId owner) {
+    const auto found = distances.find(owner);
+    if (found != distances.end()) return found->second;
+    return distances.emplace(owner, geography::support(owner, objective, year,
+        landRange, maritimeRange, state, normalized)).first->second;
+  }
+};
+
 void formAlliances(PolityId attackerId, PolityId defenderId,
                    const std::vector<std::vector<ProvinceId>> &territories,
-                   std::span<const PolityId> activePolities,
                    std::vector<char> &committed,
-                   const Configuration &configuration, const State &state,
+                   const Configuration &configuration,
+                   State &state, Year year,
+                   const detail::AppendEvent &append,
+                   CampaignSupport &support,
                    std::vector<PolityId> &attackers,
                    std::vector<PolityId> &defenders) {
   attackers = {attackerId};
   defenders = {defenderId};
   committed[attackerId] = true;
   committed[defenderId] = true;
-  for (const auto candidateId : activePolities) {
-    const auto &candidateTerritory =
-        territories[static_cast<std::size_t>(candidateId)];
-    if (committed[static_cast<std::size_t>(candidateId)] ||
-        candidateTerritory.empty() ||
-        attackers.size() >= configuration.maximumWarAllianceMembers &&
-            defenders.size() >= configuration.maximumWarAllianceMembers)
-      continue;
-    const auto attackerDistance =
-        polityDistance(candidateId, attackerId, state);
-    const auto defenderDistance =
-        polityDistance(candidateId, defenderId, state);
-    const auto allianceDistance = configuration.warMaximumDistance *
-                                  configuration.warAllianceDistanceMultiplier;
-    if (attackerDistance > allianceDistance &&
-        defenderDistance > allianceDistance)
-      continue;
-    if (attackerDistance <= defenderDistance &&
-        attackers.size() < configuration.maximumWarAllianceMembers)
-      attackers.push_back(candidateId);
-    else if (defenders.size() < configuration.maximumWarAllianceMembers)
-      defenders.push_back(candidateId);
-    else
-      continue;
-    committed[candidateId] = true;
-  }
+  const auto reachable = [&](PolityId candidate, PolityId) {
+    return !support.get(candidate).empty();
+  };
+  const auto available = [&](PolityId id) {
+    return id >= 0 && static_cast<size_t>(id) < territories.size() &&
+           !committed[static_cast<size_t>(id)] && !territories[id].empty();
+  };
+  const auto addOverlord = [&](PolityId subject, std::vector<PolityId> &side) {
+    const auto overlord = diplomacy::overlordOf(state, subject);
+    if (available(overlord) && reachable(overlord, subject)) {
+      side.push_back(overlord);
+      committed[overlord] = true;
+    }
+  };
+  addOverlord(defenderId, defenders);
+  addOverlord(attackerId, attackers);
+  const auto addAllies = [&](PolityId principal, bool defensive,
+                             std::vector<PolityId> &side) {
+    std::vector<std::pair<PolityId, double>> candidates;
+    for (const auto &[pair, relation] : state.alliances) {
+      if (pair.first == principal) candidates.emplace_back(pair.second, relation.commitment);
+      else if (pair.second == principal) candidates.emplace_back(pair.first, relation.commitment);
+    }
+    for (const auto &[candidate, commitment] : candidates) {
+      if (side.size() >= configuration.maximumWarAllianceMembers ||
+          !available(candidate) || !reachable(candidate, principal)) continue;
+      const auto participation = commitment * (defensive ? 1.0 : 0.5);
+      const bool accepts = chance(participation);
+      Event update{year, EventType::SetAlliance};
+      update.polityId = principal;
+      update.previousPolityId = candidate;
+      update.value = accepts ? std::min(1.0, commitment + 0.05) : commitment - 0.3;
+      if (update.value < 0.25) update.value = -1.0;
+      update.description = accepts ? "alliance honoured" : "alliance refused";
+      append(std::move(update));
+      if (accepts) {
+        side.push_back(candidate);
+        committed[candidate] = true;
+      }
+    }
+  };
+  addAllies(defenderId, true, defenders);
+  addAllies(attackerId, false, attackers);
 }
 
-double sideStrength(const State &state, const std::vector<PolityId> &side) {
+double sideStrength(const State &state, CampaignSupport &support,
+                    const std::vector<PolityId> &side,
+                    const std::vector<std::vector<ProvinceId>> &territories,
+                    Year year,
+                    std::span<const detail::AdministrationAssessment> administration,
+                    std::span<const double> resources, bool naval = false) {
   return std::accumulate(
-      side.begin(), side.end(), 0.0, [&state](double total, PolityId polityId) {
+      side.begin(), side.end(), 0.0, [&](double total, PolityId polityId) {
         const auto strength = state.polityStrengths.find(polityId);
+        const auto *polity = state::findPolity(state, polityId);
+        double raw = 0.0, projected = 0.0;
+        const auto &costs = support.get(polityId);
+        for (const auto id : territories.at(polityId)) {
+          const auto &province = state.provinces[id];
+          const auto value = province.population * 0.01 + province.development * 10.0;
+          const auto cost = costs.find(id);
+          const auto reach = cost == costs.end() ? 0.0 : std::exp(-cost->second);
+          raw += value;
+          projected += value * reach *
+                       (0.25 + 0.75 * state::integrationAt(province, year));
+        }
+        const auto factor = raw > 0.0 ? projected / raw : 1.0;
+        const auto efficiency = polityId >= 0 &&
+                static_cast<size_t>(polityId) < administration.size()
+            ? administration[static_cast<size_t>(polityId)].efficiency() : 1.0;
+        const auto quality = polity
+            ? (0.9 + 0.2 * std::clamp(polity->armyTradition, 0.0, 1.0)) *
+              (0.75 + 0.25 * std::clamp(polity->stability, 0.0, 1.0)) *
+              (naval ? 0.75 + 0.5 * std::clamp(polity->navyTradition, 0.0, 1.0) : 1.0)
+            : 1.0;
         return total + (strength == state.polityStrengths.end()
                             ? 0.0
-                            : strength->second.score);
+                            : resources[static_cast<size_t>(polityId)] * factor * efficiency * quality *
+                                  (polity ? state::readinessAt(*polity, year) : 1.0));
       });
 }
 
@@ -507,251 +783,391 @@ void settleTransfers(Year nextYear, const Configuration &configuration,
                      const detail::NormalizedInput &normalized,
                      const State &state,
                      const std::vector<std::vector<ProvinceId>> &territories,
-                     const std::vector<PolityId> &attackers,
                      const std::vector<PolityId> &winners,
                      const std::vector<PolityId> &losers, int warId,
                      double maritimeRange, const detail::AppendEvent &append,
                      const EventStore &events, WarEvent &war,
-                     std::set<ProvinceId> &transferred,
-                     ConnectivityScratch &connectivity) {
-  struct Candidate {
-    ProvinceId provinceId;
-    PolityId winner;
-    double score;
-    bool landAdjacent;
+                     ConnectivityScratch &connectivity,
+                     const SettlementGraph &graph,
+                     std::span<const double> concentration, ProvinceId objective,
+                     PolityId assessedOwner, geography::Distances &assessment,
+                     territory::HomeCosts &homeCosts) {
+  std::set<size_t> available;
+  for (auto owner : losers)
+    for (auto id : territories.at(owner))
+      if (state.provinces[id].owner == owner)
+        available.insert(graph.provinceUnit[id]);
+  const auto loserCap = available.empty() ? size_t{0}
+      : std::max<size_t>(1, (available.size() + 4) / 5);
+  const auto budget = std::min(std::max<size_t>(1, graph.units.size() / 100),
+                              loserCap);
+  const auto winnerPower = std::max(war.attackerPower, war.defenderPower);
+  const auto loserPower = std::min(war.attackerPower, war.defenderPower);
+  const auto decisiveness = winnerPower > 0.0
+      ? std::clamp((winnerPower / std::max(1e-9, loserPower) - 1.0) / 2.0, 0.0, 1.0) : 0.0;
+  const auto expectedUnits = static_cast<double>(budget) * decisiveness;
+  size_t settlementUnits = static_cast<size_t>(expectedUnits);
+  if (chance(expectedUnits - settlementUnits)) ++settlementUnits;
+  double capacity = 2.5 * static_cast<double>(settlementUnits);
+  struct Front {
+    bool started = false;
+    std::map<size_t, size_t> depth;
   };
-
-  std::vector<Candidate> candidates;
-  size_t landCandidateCount = 0;
-  size_t navalCandidateCount = 0;
-  for (const auto loser : losers) {
-    if (loser < 0 || static_cast<std::size_t>(loser) >= territories.size())
-      continue;
-    for (const auto provinceId : territories[static_cast<std::size_t>(loser)]) {
-      if (transferred.contains(provinceId))
-        continue;
-      const auto province = state::findProvince(state, provinceId);
-      if (!province)
-        continue;
-
-      const auto neighbours = normalized.neighbours.find(provinceId);
-      if (neighbours == normalized.neighbours.end())
-        continue;
-      std::vector<PolityId> borderingWinners;
-      for (const auto neighbourId : neighbours->second) {
-        const auto *neighbour = state::findProvince(state, neighbourId);
-        if (!neighbour ||
-            std::find(winners.begin(), winners.end(), neighbour->owner) ==
-                winners.end() ||
-            std::find(borderingWinners.begin(), borderingWinners.end(),
-                      neighbour->owner) != borderingWinners.end())
+  std::map<PolityId, Front> fronts;
+  auto recipients = winners;
+  std::erase_if(recipients, [&](PolityId recipient) {
+    const auto pressure = concentration[static_cast<size_t>(recipient)];
+    return pressure > 0.0 && !chance(1.0 / (1.0 + pressure * pressure));
+  });
+  std::sort(recipients.begin(), recipients.end(), [&](auto left, auto right) {
+    const auto score = [&](auto owner) {
+      const auto found = state.polityStrengths.find(owner);
+      return found == state.polityStrengths.end() ? 0.0 : found->second.score;
+    };
+    return score(left) != score(right) ? score(left) > score(right) : left < right;
+  });
+  for (auto owner : recipients) fronts.emplace(owner, Front{});
+  std::map<PolityId, geography::Distances> coreDistances;
+  for (auto owner : recipients)
+    coreDistances.emplace(owner, owner == assessedOwner ? std::move(assessment)
+        : geography::assess(owner, nextYear, state, normalized, territories.at(owner)));
+  const auto landRange = landWarRangeForYear(nextYear, configuration);
+  const auto losing = [&](PolityId owner) {
+    return std::find(losers.begin(), losers.end(), owner) != losers.end();
+  };
+  struct Candidate {
+    size_t unit, depth;
+    PolityId recipient;
+    bool landing;
+    double fraction, distance, cost;
+    size_t foreign;
+  };
+  const auto rank = [](const Candidate &c) {
+    return std::tuple{c.landing, -c.fraction, c.depth, c.foreign, c.distance};
+  };
+  std::set<std::pair<size_t, PolityId>> rejected;
+  std::map<PolityId, std::vector<ProvinceId>> received;
+  size_t acquired = 0, landings = 0;
+  while (acquired < settlementUnits) {
+    std::vector<Candidate> best;
+    // Started recipients only visit the expanding frontier. Before anchoring,
+    // candidates are the losing side's currently available settlement units.
+    std::set<size_t> considered;
+    bool unstarted = false;
+    for (const auto &[owner, front] : fronts) {
+      unstarted |= !front.started;
+      for (const auto &[unit, depth] : front.depth)
+        if (available.contains(unit)) considered.insert(unit);
+    }
+    if (unstarted) {
+      const auto unit = graph.provinceUnit[objective];
+      if (available.contains(unit)) considered.insert(unit);
+      else for (auto next : graph.neighboursOf(graph.units[unit]))
+        if (available.contains(next)) considered.insert(next);
+    }
+    for (auto unit : considered) {
+      const auto &target = graph.units[unit];
+      std::optional<Candidate> chosen;
+      for (auto recipient : recipients) {
+        auto &front = fronts.at(recipient);
+        if (rejected.contains({unit, recipient}) ||
+            (front.started && !front.depth.contains(unit)))
           continue;
-        borderingWinners.push_back(neighbour->owner);
-      }
-
-      size_t borderScore = borderingWinners.size();
-      std::vector<PolityId> reachableWinners;
-      double shortestMaritimeDistance = std::numeric_limits<double>::max();
-      if (province->coastal && maritimeRange > 0.0 &&
-          configuration.maximumWarMaritimeTransfers > 0) {
-        const auto routes = normalized.seaRoutesTo.find(provinceId);
-        if (routes != normalized.seaRoutesTo.end()) {
-          for (const auto &route : routes->second) {
-            if (route.distance > maritimeRange)
-              break;
-            const auto *source = state::findProvince(state, route.provinceId);
-            if (!source || source->landMassID < 0 || province->landMassID < 0 ||
-                source->landMassID == province->landMassID ||
-                std::find(winners.begin(), winners.end(), source->owner) ==
-                    winners.end())
-              continue;
-            shortestMaritimeDistance =
-                std::min(shortestMaritimeDistance, route.distance);
-            if (std::find(reachableWinners.begin(), reachableWinners.end(),
-                          source->owner) == reachableWinners.end())
-              reachableWinners.push_back(source->owner);
+        bool eligible = true, hasLoser = false, ownsPart = false;
+        for (auto id : graph.provincesOf(target)) {
+          const auto owner = state.provinces[id].owner;
+          if (owner != recipient && !losing(owner)) eligible = false;
+          hasLoser |= losing(owner);
+          ownsPart |= owner == recipient;
+        }
+        if (!eligible || !hasLoser) continue;
+        size_t owned = 0, foreign = 0;
+        for (auto neighbourUnit : graph.neighboursOf(target)) {
+          bool recipientOwned = false, foreignOwned = false;
+          for (auto id : graph.provincesOf(graph.units[neighbourUnit])) {
+            recipientOwned |= state.provinces[id].owner == recipient;
+            foreignOwned |= state.provinces[id].owner != recipient;
+          }
+          owned += recipientOwned;
+          foreign += foreignOwned;
+        }
+        const bool landing = owned == 0 && !ownsPart;
+        if (landing && (front.started ||
+                        landings >= configuration.maximumWarMaritimeTransfers ||
+                        maritimeRange <= 0.0))
+          continue;
+        double distance = 0.0;
+        if (!landing) {
+          distance = std::numeric_limits<double>::infinity();
+          for (auto id : graph.provincesOf(target)) {
+            const auto own = coreDistances.at(recipient).find(id);
+            if (own != coreDistances.at(recipient).end()) distance = std::min(distance, own->second);
+            const auto adjacent = normalized.neighbours.find(id);
+            if (adjacent == normalized.neighbours.end()) continue;
+            for (auto next : adjacent->second) {
+              const auto found = coreDistances.at(recipient).find(next);
+              if (found != coreDistances.at(recipient).end())
+                distance = std::min(distance, found->second + geography::edge(next, id, state));
+            }
           }
         }
-      }
-
-      const bool landAdjacent = !borderingWinners.empty();
-      if (!landAdjacent && reachableWinners.empty())
-        continue;
-      const auto &eligibleWinners =
-          landAdjacent ? borderingWinners : reachableWinners;
-      const auto winner = *std::max_element(
-          eligibleWinners.begin(), eligibleWinners.end(),
-          [&state](PolityId left, PolityId right) {
-            const auto leftStrength = state.polityStrengths.find(left);
-            const auto rightStrength = state.polityStrengths.find(right);
-            return (leftStrength == state.polityStrengths.end()
-                        ? 0.0
-                        : leftStrength->second.score) <
-                   (rightStrength == state.polityStrengths.end()
-                        ? 0.0
-                        : rightStrength->second.score);
-          });
-      const auto defenderStrength = state.polityStrengths.contains(loser)
-                                        ? state.polityStrengths.at(loser).score
-                                        : 0.0;
-      auto capitalProximity = 1.0;
-      if (landAdjacent) {
-        const auto *winningPolity = state::findPolity(state, winner);
-        const ArdaProvince *capitalGeography = nullptr;
-        if (winningPolity) {
-          const auto capitalIt =
-              normalized.provinces.find(winningPolity->capitalProvince);
-          if (capitalIt != normalized.provinces.end() && capitalIt->second)
-            capitalGeography = capitalIt->second.get();
+        if (landing) {
+          distance = std::numeric_limits<double>::max();
+          for (auto id : graph.provincesOf(target)) {
+            const auto &destination = state.provinces[id];
+            if (!destination.coastal) continue;
+            const auto routes = normalized.seaRoutesTo.find(id);
+            if (routes == normalized.seaRoutesTo.end()) continue;
+            for (const auto &route : routes->second) {
+              if (route.distance > maritimeRange || route.distance >= distance) break;
+              const auto *source = state::findProvince(state, route.provinceId);
+              if (source && source->owner == recipient && source->coastal &&
+                  state::integrationAt(*source, nextYear) >= 0.6) {
+                distance = route.distance;
+                break;
+              }
+            }
+          }
+          if (distance == std::numeric_limits<double>::max()) continue;
         }
-        const auto candidateIt = normalized.provinces.find(provinceId);
-        if (capitalGeography && candidateIt != normalized.provinces.end() &&
-            candidateIt->second) {
-          const auto capitalDistance =
-              provinceCenterDistance(*capitalGeography, *candidateIt->second);
-          const auto mapWidth =
-              std::max(1.0, static_cast<double>(Fwg::Cfg::Values().width));
-          capitalProximity =
-              1.0 +
-              2.0 * std::clamp(1.0 - capitalDistance / mapWidth, 0.0, 1.0);
-        }
+        const auto contact = static_cast<double>(owned) /
+            std::max<size_t>(1, graph.neighboursOf(target).size());
+        const auto cost = territory::concessionCost(
+            1.0 + distance / std::max(1.0, landing ? maritimeRange : landRange) +
+                          (landing ? 0.5 : 1.0 - contact),
+            territory::concessionFactor(graph.provincesOf(target), recipient, nextYear,
+                landRange, maritimeRange, state, normalized, &homeCosts));
+        if (cost > capacity && acquired > 0) continue;
+        Candidate candidate{unit, front.started ? front.depth.at(unit) : 0,
+                            recipient, landing,
+                            geography::cohesion(landing ? 0.0 : distance, landRange,
+                                static_cast<double>(owned) /
+                                std::max<size_t>(1, graph.neighboursOf(target).size())),
+                            distance, cost, foreign};
+        // A recipient with a land frontier takes precedence over any landing;
+        // within each category the strongest eligible winner receives the unit.
+        if (!chosen || (chosen->landing && !landing)) chosen = candidate;
+        if (!landing) break;
       }
-      const auto peripheralScore =
-          1.0 / std::max(1.0, static_cast<double>(neighbours->second.size()));
-      const auto navalProximity =
-          shortestMaritimeDistance == std::numeric_limits<double>::max()
-              ? 0.0
-              : std::clamp(1.0 - shortestMaritimeDistance / maritimeRange, 0.0,
-                           1.0);
-      const auto baseScore = static_cast<double>(borderScore) * 4.0 +
-                             peripheralScore * 2.0 +
-                             1.0 / std::max(1.0, defenderStrength);
-      candidates.push_back(
-          {provinceId, winner,
-           landAdjacent ? baseScore * 5.0 * capitalProximity
-                        : std::max(0.01, baseScore) * (1.0 + navalProximity),
-           landAdjacent});
-      if (configuration.enableWarfareDiagnostics) {
-        if (landAdjacent)
-          ++landCandidateCount;
-        else
-          ++navalCandidateCount;
+      if (!chosen) continue;
+      if (best.empty() || rank(*chosen) < rank(best.front())) best = {*chosen};
+      else if (rank(*chosen) == rank(best.front())) best.push_back(*chosen);
+    }
+    if (best.empty() && (acquired > 0 || recipients.empty())) break;
+    const auto candidate = best.empty() ? Candidate{graph.provinceUnit[objective], 0,
+        recipients.front(), false, 0.0, 0.0, std::numeric_limits<double>::infinity(), 0}
+        : best.size() == 1 ? best.front()
+        : best[RandNum::getRandom<int>(static_cast<int>(best.size()) - 1)];
+    if (acquired == 0 && !losers.empty()) {
+      const auto donor = losers.front();
+      const auto recipient = candidate.recipient;
+      std::vector<ProvinceId> offer;
+      double offerRate = candidate.cost;
+      const auto recipientHoldings = territory::holdings(recipient, territories.at(recipient),
+          nextYear, maritimeRange, state, normalized);
+      std::set<ProvinceId> homePorts;
+      for (const auto &h : recipientHoldings) if (h.home)
+        for (auto id : h.provinces) if (state.provinces[id].coastal &&
+            state::integrationAt(state.provinces[id], nextYear) >= 0.6) homePorts.insert(id);
+      for (const auto &h : territory::holdings(donor, territories.at(donor), nextYear,
+                                             maritimeRange, state, normalized)) {
+        if (h.home) continue;
+        const std::set<ProvinceId> members(h.provinces.begin(), h.provinces.end());
+        std::set<size_t> units;
+        bool whole = true;
+        for (auto id : h.provinces) units.insert(graph.provinceUnit[id]);
+        if (units.size() > settlementUnits) continue;
+        for (auto unit : units) for (auto id : graph.provincesOf(graph.units[unit]))
+          if (!members.contains(id)) whole = false;
+        if (!whole) continue;
+        geography::Distances paths;
+        double contacts = 0, edges = 0;
+        for (auto id : h.provinces) for (auto next : normalized.neighbours.at(id)) {
+          if (members.contains(next)) continue;
+          ++edges;
+          const auto found = coreDistances.at(recipient).find(next);
+          if (found != coreDistances.at(recipient).end()) {
+            ++contacts;
+            const auto value = found->second + geography::edge(next, id, state);
+            auto [it, inserted] = paths.emplace(id, value);
+            if (!inserted) it->second = std::min(it->second, value);
+          }
+        }
+        const bool landing = paths.empty();
+        double seaDistance = std::numeric_limits<double>::infinity();
+        ProvinceId landingProvince = -1;
+        if (landing) {
+          if (configuration.maximumWarMaritimeTransfers == 0 || maritimeRange <= 0) continue;
+          for (auto port : homePorts) {
+            auto routes = normalized.seaRoutesFrom.find(port);
+            if (routes == normalized.seaRoutesFrom.end()) continue;
+            for (const auto &route : routes->second) {
+              if (route.distance > maritimeRange) break;
+              if (route.distance < seaDistance && members.contains(route.provinceId) && state.provinces[route.provinceId].coastal) {
+                seaDistance = route.distance; landingProvince = route.provinceId;
+              }
+            }
+          }
+          if (landingProvince < 0) continue;
+          paths[landingProvince] = 0.0;
+        }
+        geography::spread(paths, donor, 1.0, state, normalized);
+        double price = 0;
+        for (auto unit : units) {
+          double distance = 0;
+          for (auto id : graph.provincesOf(graph.units[unit])) distance += paths.at(id);
+          price += 1.0 + distance / graph.units[unit].provinceCount / std::max(1.0, landRange) +
+              (landing ? 0.5 + seaDistance / std::max(1.0, maritimeRange) : 1.0 - contacts / std::max(1.0, edges));
+        }
+        price = units.size() * territory::concessionCost(price / units.size(),
+            territory::concessionFactor(h.provinces, recipient, nextYear,
+                landRange, maritimeRange, state, normalized, &homeCosts));
+        if (price > capacity || price / units.size() >= offerRate) continue;
+        if (!acquisitionPreservesComponents(h.provinces, recipient, landing, normalized.neighbours, state.provinces) ||
+            !removalPreservesComponents(h.provinces, normalized.neighbours, state.provinces, connectivity) ||
+            !territory::supportedTransfer(h.provinces, recipient, nextYear, maritimeRange, state, normalized, territories)) continue;
+        offer = h.provinces; offerRate = price / units.size();
+      }
+      if (!offer.empty()) {
+        const auto *home = state::findProvince(state, state.polities[recipient].capitalProvince);
+        for (auto id : offer) {
+          const auto &province = state.provinces[id];
+          Event transfer{nextYear, EventType::TransferProvince, id, normalized.provinceRegions.at(id),
+              recipient, province.owner, -1, NoReligion, 0.0, 0.0, "negotiated detached holding"};
+          transfer.warId = warId;
+          transfer.overseas = home && home->landMassID != province.landMassID;
+          transfer.colony = province.colony;
+          war.transferEventIndices.push_back(events.size());
+          --homeCosts.counts[province.owner]; ++homeCosts.counts[recipient];
+          append(std::move(transfer));
+        }
+        homeCosts.distances.erase(donor); homeCosts.distances.erase(recipient);
+        homeCosts.remoteFactors.erase(donor); homeCosts.remoteFactors.erase(recipient);
+        return;
       }
     }
-  }
-
-  size_t loserProvinceCount = 0;
-  for (const auto loser : losers)
-    if (loser >= 0 && static_cast<std::size_t>(loser) < territories.size())
-      loserProvinceCount += territories[static_cast<std::size_t>(loser)].size();
-  size_t attackerProvinceCount = 0;
-  for (const auto attacker : attackers)
-    if (attacker >= 0 &&
-        static_cast<std::size_t>(attacker) < territories.size())
-      attackerProvinceCount +=
-          territories[static_cast<std::size_t>(attacker)].size();
-  const auto loserBasedCap =
-      loserProvinceCount == 0
-          ? size_t{0}
-          : std::max<size_t>(1, (loserProvinceCount + 4) / 5);
-  const auto attackerMinimum =
-      attackerProvinceCount == 0
-          ? size_t{0}
-          : std::max<size_t>(1, (attackerProvinceCount + 99) / 100);
-  const auto mapBasedCap = std::max<size_t>(1, state.provinces.size() / 100);
-  const auto transferCap =
-      std::min(mapBasedCap, std::max(attackerMinimum, loserBasedCap));
-
-  size_t maritimeTransferCount = 0;
-  size_t landTransferCount = 0;
-  while (!candidates.empty()) {
-    if (war.transferEventIndices.size() >= transferCap)
-      break;
-
-    auto totalScore = 0.0;
-    for (const auto &candidate : candidates)
-      if (candidate.landAdjacent ||
-          maritimeTransferCount < configuration.maximumWarMaritimeTransfers)
-        totalScore += candidate.score;
-    if (totalScore <= 0.0)
-      break;
-
-    auto selection = RandNum::getRandom<double>(totalScore);
-    auto candidateIt = candidates.end();
-    for (auto it = candidates.begin(); it != candidates.end(); ++it) {
-      if (!it->landAdjacent &&
-          maritimeTransferCount >= configuration.maximumWarMaritimeTransfers)
-        continue;
-      if (selection < it->score) {
-        candidateIt = it;
-        break;
-      }
-      selection -= it->score;
-    }
-    if (candidateIt == candidates.end())
-      break;
-    const auto candidate = *candidateIt;
-    candidates.erase(candidateIt);
-
-    const auto *province = state::findProvince(state, candidate.provinceId);
-    if (!province ||
-        (candidate.landAdjacent &&
-         !territoryRemainsContiguous(
-             province->owner, candidate.provinceId,
-             territories.at(static_cast<std::size_t>(province->owner)),
-             normalized.neighbours, state.provinces, connectivity)))
+    if (best.empty()) break;
+    if (candidate.cost > capacity) {
+      rejected.emplace(candidate.unit, candidate.recipient);
       continue;
-    Event transfer{nextYear,
-                   EventType::TransferProvince,
-                   candidate.provinceId,
-                   normalized.provinceRegions.at(candidate.provinceId),
-                   candidate.winner,
-                   province->owner,
-                   -1,
-                   NoReligion,
-                   0.0,
-                   0.0,
-                   candidate.landAdjacent ? "war territorial settlement"
-                                          : "war overseas settlement"};
-    transfer.warId = warId;
-    transfer.overseas = !candidate.landAdjacent;
-    transfer.colony = province->colony;
-    const auto previousEventCount = events.size();
-    append(std::move(transfer));
-    if (events.size() > previousEventCount) {
-      war.transferEventIndices.push_back(events.size() - 1);
-      transferred.insert(candidate.provinceId);
-      if (!candidate.landAdjacent)
-        ++maritimeTransferCount;
-      else if (configuration.enableWarfareDiagnostics)
-        ++landTransferCount;
     }
+    std::vector<ProvinceId> removed;
+    for (auto id : graph.provincesOf(graph.units[candidate.unit]))
+      if (state.provinces[id].owner != candidate.recipient) removed.push_back(id);
+    if (!acquisitionPreservesComponents(removed, candidate.recipient, candidate.landing,
+                                       normalized.neighbours, state.provinces) ||
+        !territory::supportedTransfer(removed, candidate.recipient, nextYear, maritimeRange,
+            state, normalized, territories, received[candidate.recipient]) ||
+        !removalPreservesComponents(removed, normalized.neighbours,
+                                    state.provinces, connectivity)) {
+      rejected.emplace(candidate.unit, candidate.recipient);
+      continue;
+    }
+    for (auto id : removed) {
+      const auto &province = state.provinces[id];
+      --homeCosts.counts[province.owner]; ++homeCosts.counts[candidate.recipient];
+      homeCosts.distances.erase(province.owner);
+      homeCosts.remoteFactors.erase(province.owner);
+      Event transfer{nextYear, EventType::TransferProvince, id,
+                     normalized.provinceRegions.at(id), candidate.recipient,
+                     province.owner, -1, NoReligion, 0.0, 0.0,
+                     candidate.landing ? "war overseas settlement"
+                                       : "war territorial settlement"};
+      transfer.warId = warId;
+      const auto *home = state::findProvince(state, state.polities[candidate.recipient].capitalProvince);
+      transfer.overseas = home && home->landMassID != province.landMassID;
+      transfer.colony = province.colony;
+      const auto index = events.size();
+      append(std::move(transfer));
+      if (events.size() != index + 1)
+        throw std::logic_error("Settlement append did not retain its transfer");
+      war.transferEventIndices.push_back(index);
+    }
+    ++acquired;
+    capacity -= candidate.cost;
+    homeCosts.distances.erase(candidate.recipient);
+    homeCosts.remoteFactors.erase(candidate.recipient);
+    received[candidate.recipient].insert(received[candidate.recipient].end(), removed.begin(), removed.end());
+    auto &distances = coreDistances.at(candidate.recipient);
+    geography::Distances changed;
+    bool fullSpread = false;
+    if (candidate.landing)
+      changed[graph.provincesOf(graph.units[candidate.unit]).front()] = 0.0;
+    else {
+      geography::Distances entries;
+      for (auto id : graph.provincesOf(graph.units[candidate.unit])) {
+        for (auto next : normalized.neighbours.at(id)) {
+          const auto found = distances.find(next);
+          if (found == distances.end()) continue;
+          const auto value = found->second + geography::edge(next, id, state);
+          auto [it, inserted] = entries.emplace(id, value);
+          if (!inserted) it->second = std::min(it->second, value);
+        }
+      }
+      changed = std::move(entries);
+    }
+    for (auto [id, distance] : changed) {
+      const auto previous = distances.find(id);
+      // Partly owned regions can overwrite an existing label. Keep the old
+      // full traversal in that case, including its handling of increased costs.
+      fullSpread |= previous != distances.end() && distance > previous->second;
+      distances[id] = distance;
+    }
+    geography::spread(distances, candidate.recipient, 1.0, state, normalized,
+                      fullSpread ? nullptr : &changed);
+    landings += candidate.landing;
+    available.erase(candidate.unit);
+    auto &front = fronts.at(candidate.recipient);
+    front.started = true;
+    front.depth.erase(candidate.unit);
+    for (auto next : graph.neighboursOf(graph.units[candidate.unit]))
+      if (available.contains(next)) {
+        auto [it, inserted] = front.depth.emplace(next, candidate.depth + 1);
+        if (!inserted) it->second = std::min(it->second, candidate.depth + 1);
+      }
+    // Connectivity and contact scores can change after a successful bundle.
+    rejected.clear();
   }
-  if (configuration.enableWarfareDiagnostics &&
-      war.transferEventIndices.empty()) {
-    std::ostringstream message;
-    message << "Settlement produced no transfers in " << nextYear
-            << ": landCandidates=" << landCandidateCount
-            << " navalCandidates=" << navalCandidateCount
-            << " landTransfers=" << landTransferCount
-            << " navalTransfers=" << maritimeTransferCount
-            << " transferCap=" << transferCap
-            << " maritimeRange=" << maritimeRange;
-    Fwg::Utils::Logging::logLine(message.str());
-  }
+  if (configuration.enableWarfareDiagnostics)
+    Fwg::Utils::Logging::logLine("War settlement: units=", acquired,
+                                 " budget=", budget, " landings=", landings);
 }
 
 void resolveWars(const Year nextYear, double centuries,
                  const Configuration &configuration,
                  const detail::NormalizedInput &normalized, State &state,
                  const detail::AppendEvent &append, std::vector<WarEvent> &wars,
-                 int &nextWarId, const EventStore &events) {
+                 int &nextWarId, const EventStore &events,
+                 std::span<const detail::AdministrationAssessment> administration) {
   const auto territories = Arda::Simulation::state::territoriesByPolity(state);
+  const auto settlementGraph = buildSettlementGraph(
+      nextYear >= configuration.regionOwnershipYear, normalized, state);
   std::vector<PolityId> activePolities;
   for (PolityId polityId = 0;
        polityId < static_cast<PolityId>(territories.size()); ++polityId)
     if (!territories[static_cast<std::size_t>(polityId)].empty())
       activePolities.push_back(polityId);
+
+  const auto initialCount = std::count_if(
+      state.polities.begin(), state.polities.end(), [&](const Polity &polity) {
+        return polity.initialized && polity.foundedYear == configuration.startYear;
+      });
+  const auto provinceCount = std::count_if(
+      state.provinces.begin(), state.provinces.end(),
+      [](const ProvinceState &province) { return province.initialized; });
+  const auto progress = configuration.targetYear <= configuration.startYear
+      ? 1.0
+      : static_cast<double>(nextYear - configuration.startYear) /
+            static_cast<double>(configuration.targetYear - configuration.startYear);
+  const auto countMultiplier = detail::countryCountWarMultiplier(
+      static_cast<size_t>(initialCount), activePolities.size(),
+      std::min(configuration.targetPolityCount,
+               std::max<size_t>(1, static_cast<size_t>(provinceCount))), progress);
+  const auto desiredCount = static_cast<double>(std::max<size_t>(1, static_cast<size_t>(initialCount))) *
+      std::pow(static_cast<double>(std::max<size_t>(1, configuration.targetPolityCount)) /
+          static_cast<double>(std::max<size_t>(1, static_cast<size_t>(initialCount))),
+          std::clamp(progress, 0.0, 1.0));
+  const auto countExcess = std::max(1.0, static_cast<double>(activePolities.size()) / desiredCount);
 
   std::vector<char> committed(state.polities.size(), false);
   ConnectivityScratch connectivity;
@@ -762,9 +1178,13 @@ void resolveWars(const Year nextYear, double centuries,
   const auto maritimeReachability =
       maritimeRange > 0.0
           ? buildPolityReachability(normalized, state, activePolities,
-                                    maritimeRange)
+                                    maritimeRange, nextYear)
           : PolityReachability{};
   const auto capitalCache = buildCapitalCache(state, activePolities);
+  const auto resources = diplomacy::allocateResources(state);
+  const auto concentration = administration.empty()
+      ? std::vector<double>(state.polities.size())
+      : diplomacy::assessConcentration(state, configuration, nextYear, normalized).pressure;
   NavalDiagnostics diagnostics;
   if (configuration.enableWarfareDiagnostics) {
     size_t stateCoastalProvinces = 0;
@@ -845,6 +1265,83 @@ void resolveWars(const Year nextYear, double centuries,
   }
   const auto navalChecksEnabled =
       nextYear >= configuration.maritimeExpansionStartYear;
+  std::vector<PolityId> rebelliousSubjects;
+  for (const auto &[subject, relation] : state.subjects)
+    if (relation.loyalty < 0.35) rebelliousSubjects.push_back(subject);
+  for (const auto subject : rebelliousSubjects) {
+    const auto relation = state.subjects.at(subject);
+    const auto overlord = relation.overlord;
+    if (subject < 0 || overlord < 0 ||
+        static_cast<size_t>(subject) >= territories.size() ||
+        static_cast<size_t>(overlord) >= territories.size() ||
+        territories[subject].empty() || territories[overlord].empty() ||
+        committed[subject] || committed[overlord]) continue;
+    const auto own = state.polityStrengths.find(subject);
+    const auto patron = state.polityStrengths.find(overlord);
+    if (own == state.polityStrengths.end() || patron == state.polityStrengths.end()) continue;
+    const auto ratio = own->second.score / std::max(1e-9, patron->second.score);
+    const auto probability = 1.0 - std::exp(-0.5 * std::max(0.0, ratio - 0.5) *
+        (1.0 - relation.loyalty) * std::max(0.0, centuries));
+    if (!chance(probability)) continue;
+    ProvinceId interventionObjective = -1;
+    double bestIntervention = std::numeric_limits<double>::infinity();
+    const auto cores = geography::assess(overlord, nextYear, state, normalized, territories.at(overlord));
+    for (auto id : territories[subject]) {
+      for (auto next : normalized.neighbours.at(id)) {
+        const auto found = cores.find(next);
+        if (found != cores.end() && found->second < bestIntervention) {
+          bestIntervention = found->second; interventionObjective = id;
+        }
+      }
+    }
+    if (interventionObjective < 0 && navalChecksEnabled) {
+      for (auto id : territories[subject]) {
+        if (!state.provinces[id].coastal) continue;
+        const auto routes = normalized.seaRoutesTo.find(id);
+        if (routes == normalized.seaRoutesTo.end()) continue;
+        for (const auto &route : routes->second) {
+          const auto *port = state::findProvince(state, route.provinceId);
+          if (route.distance <= maritimeRange && route.distance < bestIntervention &&
+              port && port->owner == overlord && port->coastal &&
+              state::integrationAt(*port, nextYear) >= 0.6) {
+            bestIntervention = route.distance; interventionObjective = id;
+          }
+        }
+      }
+    }
+    const bool canIntervene = interventionObjective >= 0;
+    bool independent = !canIntervene;
+    WarEvent rebellion;
+    if (canIntervene) {
+      const auto rebelResources = diplomacy::allocateResources(state, subject);
+      CampaignSupport support{state, normalized, nextYear, landWarRange,
+                              maritimeRange, interventionObjective, {}};
+      const std::vector<PolityId> rebels{subject}, patrons{overlord};
+      const auto rebelPower = sideStrength(state, support, rebels, territories,
+                                           nextYear, administration, rebelResources);
+      const auto patronPower = sideStrength(state, support, patrons, territories,
+                                            nextYear, administration, rebelResources);
+      independent = rebelPower >= patronPower;
+      rebellion = {nextWarId++, nextYear, rebels, patrons,
+                   independent ? rebels : patrons, independent ? patrons : rebels, {}};
+      rebellion.objective = CampaignObjective::Independence;
+      rebellion.beneficiary = subject;
+      rebellion.attackerPower = rebelPower;
+      rebellion.defenderPower = patronPower;
+      committed[overlord] = true;
+    }
+    committed[subject] = true;
+    Event change{nextYear, EventType::SetSubjectRelation};
+    change.polityId = subject;
+    change.previousPolityId = independent ? NoPolity : overlord;
+    change.parentId = static_cast<int>(relation.kind);
+    change.value = independent ? 0.0 : 0.5;
+    change.description = independent ? "subject independence" : "rebellion suppressed";
+    if (canIntervene) rebellion.relationshipEventIndices.push_back(events.size());
+    append(std::move(change));
+    if (canIntervene) wars.push_back(std::move(rebellion));
+  }
+  territory::HomeCosts homeCosts;
   bool representativePairLogged = false;
   for (std::size_t activeIndex = 0; activeIndex < activePolities.size();
        ++activeIndex) {
@@ -859,11 +1356,13 @@ void resolveWars(const Year nextYear, double centuries,
         maritimeReachability.empty()
             ? std::span<const PolityId>{}
             : std::span<const PolityId>(maritimeReachability[activeIndex]);
+    ProvinceId objectiveId = -1;
+    auto coreDistances = geography::assess(attackerId, nextYear, state, normalized, attackerTerritory);
     const auto defenderId = selectDefender(
         attackerId, territories, activePolities, borders, committed,
         configuration, normalized, state, nextYear, landWarRange, maritimeRange,
         maritimeTargets, navalChecksEnabled, representativePairLogged,
-        diagnostics, capitalCache);
+        diagnostics, capitalCache, objectiveId, coreDistances, homeCosts, settlementGraph);
     if (defenderId == NoPolity)
       continue;
     if (configuration.enableWarfareDiagnostics && navalChecksEnabled &&
@@ -886,24 +1385,87 @@ void resolveWars(const Year nextYear, double centuries,
             : 1.0;
     const auto warProbability =
         1.0 - std::exp(-configuration.warChancePerCentury *
-                       warChanceMultiplier * centuries);
+                       warChanceMultiplier * countMultiplier * centuries);
     if (!chance(warProbability))
       continue;
 
     std::vector<PolityId> attackers;
     std::vector<PolityId> defenders;
-    formAlliances(attackerId, defenderId, territories, activePolities,
-                  committed, configuration, state, attackers, defenders);
-    const auto attackersWin =
-        sideStrength(state, attackers) >= sideStrength(state, defenders);
+    CampaignSupport support{state, normalized, nextYear, landWarRange,
+                            maritimeRange, objectiveId, {}};
+    formAlliances(attackerId, defenderId, territories, committed, configuration,
+                  state, nextYear, append, support,
+                  attackers, defenders);
+    const bool navalObjective = !borders.contains(defenderId);
+    const auto attackerPower = sideStrength(state, support, attackers, territories, nextYear, administration, resources, navalObjective) *
+        (0.85 + RandNum::getRandom<double>(0.3));
+    const auto defenderPower = sideStrength(state, support, defenders, territories, nextYear, administration, resources, navalObjective) *
+        (0.85 + RandNum::getRandom<double>(0.3));
+    const auto attackersWin = attackerPower >= defenderPower;
     const auto &winners = attackersWin ? attackers : defenders;
     const auto &losers = attackersWin ? defenders : attackers;
     const auto warId = nextWarId++;
     WarEvent war{warId, nextYear, attackers, defenders, winners, losers, {}};
-    std::set<ProvinceId> transferred;
-    settleTransfers(nextYear, configuration, normalized, state, territories,
-                    attackers, winners, losers, warId, maritimeRange, append,
-                    events, war, transferred, connectivity);
+    war.objective = navalObjective ? CampaignObjective::ColonialExpansion : CampaignObjective::TerritorialAcquisition;
+    war.beneficiary = attackersWin ? attackerId : defenderId;
+    war.attackerPower = attackerPower;
+    war.defenderPower = defenderPower;
+    const auto *attacker = state::findPolity(state, attackerId);
+    const auto attackerStrength = state.polityStrengths.find(attackerId);
+    const auto defenderStrength = state.polityStrengths.find(defenderId);
+    const auto canSubjugate = attackersWin && attacker &&
+        static_cast<size_t>(attackerId) < administration.size() &&
+        administration[static_cast<size_t>(attackerId)].capacity > 0.0 &&
+        !state.subjects.contains(attackerId) && !state.subjects.contains(defenderId) &&
+        attackerStrength != state.polityStrengths.end() &&
+        defenderStrength != state.polityStrengths.end() &&
+        defenderStrength->second.score <= 0.5 * attackerStrength->second.score;
+    const auto subjugationChance = attacker
+        ? std::clamp(0.15 + 0.7 * (1.0 - attacker->centralization), 0.15, 0.85) /
+              ((1.0 + concentration[attackerId] * concentration[attackerId]) * countExcess * countExcess)
+        : 0.0;
+    const auto decisiveSubjugation = defenderPower > 0.0 && attackerPower >= 2.0 * defenderPower;
+    if (canSubjugate && decisiveSubjugation && chance(subjugationChance)) {
+      war.objective = CampaignObjective::Subjugation;
+      std::vector<PolityId> released;
+      for (const auto &[subject, relation] : state.subjects)
+        if (relation.overlord == defenderId) released.push_back(subject);
+      for (const auto subject : released) {
+        committed[static_cast<size_t>(subject)] = true;
+        Event release{nextYear, EventType::SetSubjectRelation};
+        release.polityId = subject;
+        release.previousPolityId = NoPolity;
+        release.description = "subject released after subjugation";
+        war.relationshipEventIndices.push_back(events.size());
+        append(std::move(release));
+      }
+      std::vector<std::pair<PolityId, PolityId>> broken;
+      for (const auto &[pair, relation] : state.alliances)
+        if (pair.first == defenderId || pair.second == defenderId) broken.push_back(pair);
+      for (const auto &[left, right] : broken) {
+        Event end{nextYear, EventType::SetAlliance};
+        end.polityId = left;
+        end.previousPolityId = right;
+        end.value = -1.0;
+        end.description = "alliance ended by subjugation";
+        war.relationshipEventIndices.push_back(events.size());
+        append(std::move(end));
+      }
+      Event subject{nextYear, EventType::SetSubjectRelation};
+      subject.polityId = defenderId;
+      subject.previousPolityId = attackerId;
+      subject.parentId = static_cast<int>(navalObjective ? SubjectKind::ColonialAdministration
+          : attacker->centralization < 0.35 ? SubjectKind::Tributary : SubjectKind::Dependent);
+      subject.value = 0.7;
+      subject.description = "subjugation";
+      war.relationshipEventIndices.push_back(events.size());
+      append(std::move(subject));
+    } else {
+      settleTransfers(nextYear, configuration, normalized, state, territories,
+                      std::vector<PolityId>{war.beneficiary}, losers, warId, maritimeRange, append,
+                      events, war, connectivity, settlementGraph, concentration, objectiveId,
+                      attackerId, coreDistances, homeCosts);
+    }
     if (configuration.enableWarfareDiagnostics &&
         war.transferEventIndices.empty()) {
       std::ostringstream message;
@@ -912,8 +1474,7 @@ void resolveWars(const Year nextYear, double centuries,
               << " maritimeRange=" << maritimeRange;
       Fwg::Utils::Logging::logLine(message.str());
     }
-    if (!war.transferEventIndices.empty())
-      wars.push_back(std::move(war));
+    wars.push_back(std::move(war));
   }
   if (configuration.enableWarfareDiagnostics && navalChecksEnabled &&
       diagnostics.differentLandmassPairs > 0) {

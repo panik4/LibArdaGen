@@ -1,3 +1,4 @@
+#include <cmath>
 #include "areas/SuperRegion.h"
 namespace Arda {
 SuperRegion::SuperRegion() {}
@@ -146,6 +147,31 @@ std::vector<Cluster> Arda::SuperRegion::getClusters(
   return clusters;
 }
 
+void SuperRegion::refreshWeather() {
+ std::vector<MonthlyWeather> next(12);
+ double total = 0;
+ for (const auto &region : ardaRegions) {
+  if (!region) throw std::runtime_error("Missing weather region");
+  for (const auto &province : region->ardaProvinces) {
+   if (!province) throw std::runtime_error("Missing weather province");
+   const double weight = static_cast<double>(province->size());
+   if (!weight) continue;
+   if (province->weatherMonths.size() != 12) throw std::runtime_error("Incomplete province weather");
+   total += weight;
+   for (int month = 0; month < 12; ++month) {
+    const auto &values = province->weatherMonths[month];
+    if (values.size() < 3 || !std::isfinite(values[0]) || !std::isfinite(values[1]) || !std::isfinite(values[2]))
+     throw std::runtime_error("Invalid province weather");
+    next[month].deviation += weight * values[0];
+    next[month].temperatureCelsius += weight * values[1];
+    next[month].moisture += weight * values[2];
+   }
+  }
+ }
+ if (!total) throw std::runtime_error("Cannot aggregate empty superregion weather");
+ for (auto &month : next) { month.deviation /= total; month.temperatureCelsius /= total; month.moisture /= total; }
+ weatherMonths = std::move(next);
+}
 template <class Archive>
 void SuperRegion::serialize(Archive &ar, const unsigned int /*version*/) {
   ar &boost::serialization::base_object<Fwg::Areas::Area>(*this);
@@ -153,7 +179,7 @@ void SuperRegion::serialize(Archive &ar, const unsigned int /*version*/) {
   ar & ardaRegions;
   ar & regionClusters;
   //ar & neighbourSuperRegions;
-  ar & centerOutsidePixels;
+  ar & centerOutsidePixels & weatherMonths;
 }
 
 } // namespace Arda

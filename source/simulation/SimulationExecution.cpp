@@ -3,9 +3,11 @@
 #include "simulation/SimulationArtifacts.h"
 #include "simulation/SimulationCulture.h"
 #include "simulation/SimulationDevelopment.h"
+#include "simulation/SimulationDiplomacy.h"
 #include "simulation/SimulationPolity.h"
 #include "simulation/SimulationValidation.h"
 #include "simulation/SimulationWarfare.h"
+#include "simulation/SimulationTerritory.h"
 
 #include "utils/Cfg.h"
 #include <algorithm>
@@ -47,6 +49,11 @@ void logYearProgress(Year year, Year targetYear,
 
 void simulateYears(const Configuration &configuration,
                    detail::SimulationRun &run) {
+  const auto initialPolities = run.nextPolity;
+  territory::enforce(configuration.startYear, configuration, run.normalized,
+                     run.state, run.append, run.nextPolity);
+  if (initialPolities != run.nextPolity)
+    development::updatePolityStrengths(configuration.startYear, run.state, run.append, true);
   const auto snapshotStart = std::chrono::steady_clock::now();
   polity::captureTimelineSnapshot(configuration.startYear, run.normalized,
                                   run.state, run.result.polityTimeline);
@@ -79,12 +86,16 @@ void simulateYears(const Configuration &configuration,
         nextYear, centuries, configuration, run.normalized, run.state,
         run.growthPotential, run.baseCapacity, run.append);
     development::updatePolityStrengths(nextYear, run.state, run.append);
+    const auto administration = development::assessAdministration(
+        nextYear, configuration, run.normalized, run.state);
     culture::integrate(nextYear, centuries, configuration, run.state,
-                       run.append);
+                       run.append, administration);
+    diplomacy::update(nextYear, centuries, configuration, run.normalized,
+                      run.state, run.append);
     const auto firstCurrentWar = run.result.wars.size();
     warfare::resolveWars(nextYear, centuries, configuration, run.normalized,
                          run.state, run.append, run.result.wars, run.nextWarId,
-                         run.result.events);
+                         run.result.events, administration);
     polity::updatePoliticalStates(
         nextYear, centuries, configuration, run.state, run.append,
         std::span<const WarEvent>(run.result.wars).subspan(firstCurrentWar),
@@ -98,6 +109,11 @@ void simulateYears(const Configuration &configuration,
       polity::consolidateRegions(nextYear, configuration, run.normalized,
                                  run.state, run.append);
     polity::dissolveEmpty(nextYear, run.state, run.append);
+    territory::enforce(nextYear, configuration, run.normalized, run.state,
+                       run.append, run.nextPolity);
+    diplomacy::delegateColonies(nextYear, configuration, run.normalized,
+                                run.state, run.append, run.nextPolity);
+    diplomacy::cleanup(nextYear, run.state, run.append);
     development::updatePolityStrengths(nextYear, run.state, run.append, true);
     polity::captureTimelineSnapshot(nextYear, run.normalized, run.state,
                                     run.result.polityTimeline);
@@ -111,7 +127,8 @@ void finalize(const Configuration &configuration,
   run.result.finalState = run.state;
   for (const auto &error : validation::validateState(
            run.state, configuration, provinceRegions, configuration.targetYear,
-           configuration.targetYear >= configuration.regionOwnershipYear))
+           configuration.targetYear >= configuration.regionOwnershipYear,
+           &run.normalized.neighbours, &run.normalized))
     run.result.errors.push_back(error);
   Year previousYear = configuration.startYear;
   for (size_t index = 0; index < run.result.events.size(); ++index) {

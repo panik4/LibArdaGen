@@ -1,12 +1,14 @@
 #pragma once
 
 #include "simulation/SimulationInternal.h"
+#include <span>
 
 namespace Arda::Simulation::culture {
 
 void integrate(Year nextYear, double centuries,
                const Configuration &configuration, State &state,
-               const detail::AppendEvent &append);
+               const detail::AppendEvent &append,
+               std::span<const detail::AdministrationAssessment> administration = {});
 
 void evolveAndReligions(Year nextYear, double centuries,
                         const Configuration &configuration,

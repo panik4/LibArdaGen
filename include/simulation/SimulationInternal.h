@@ -5,6 +5,9 @@
 
 namespace Arda::Simulation::detail {
 
+double countryCountWarMultiplier(size_t initialCount, size_t currentCount,
+                                 size_t targetCount, double progress);
+
 struct NormalizedInput {
   struct Environment {
     double habitability = 0.5;
@@ -19,6 +22,7 @@ struct NormalizedInput {
   std::map<ProvinceId, RegionId> provinceRegions;
   std::map<RegionId, std::vector<ProvinceId>> regions;
   std::map<ProvinceId, std::vector<ProvinceId>> neighbours;
+  std::map<std::pair<ProvinceId, ProvinceId>, double> landBorders;
   std::set<RegionId> islandRegions;
   SeaRouteMap seaRoutesFrom;
   SeaRouteMap seaRoutesTo;
@@ -28,10 +32,13 @@ struct NormalizedInput {
   std::vector<ValidationError> errors;
 };
 
-// Internal partitioning entry point, also used by algorithm regression tests.
-std::vector<PolityId> partitionSuccessors(
-    const std::vector<ProvinceId> &provinces, size_t successorCount,
-    const std::map<ProvinceId, std::vector<ProvinceId>> &neighbours);
+struct AdministrationAssessment {
+  double capacity = 0.0;
+  double load = 0.0;
+  [[nodiscard]] double efficiency() const {
+    return load > capacity && load > 0.0 ? capacity / load : 1.0;
+  }
+};
 
 using AppendEvent = std::function<void(Event &&)>;
 

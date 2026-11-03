@@ -68,9 +68,9 @@ struct Resource {
   bool capped;
   double amount;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &name &capped &amount;
+    ar & name & capped & amount;
   }
 };
 
@@ -78,9 +78,9 @@ struct Coordinate {
   int x, z;
   double y, rotation;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &x &z &y &rotation;
+    ar & x & z & y & rotation;
   }
 };
 
@@ -90,9 +90,9 @@ struct Building {
   int relativeID;
   int provinceID;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &name &position &relativeID &provinceID;
+    ar & name & position & relativeID & provinceID;
   }
 };
 
@@ -105,9 +105,9 @@ struct WeatherPosition {
   std::string effectSize;
   Coordinate position;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &effectSize &position;
+    ar & effectSize & position;
   }
 };
 Coordinate strToPos(const std::vector<std::string> &tokens,

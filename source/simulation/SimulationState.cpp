@@ -1,6 +1,7 @@
 #include "simulation/SimulationState.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace Arda::Simulation {
@@ -23,10 +24,27 @@ CultureId State::dominantCultureOf(ProvinceId provinceId) const {
   const auto *province = state::findProvince(*this, provinceId);
   if (!province || province->culturePopulations.empty())
     return -1;
-  return province->culture;
+  return std::max_element(province->culturePopulations.begin(),
+                          province->culturePopulations.end(),
+                          [](const auto &left, const auto &right) {
+                            return left.second < right.second;
+                          })->first;
 }
 
 namespace state {
+
+double readinessAt(const Polity &polity, Year year) {
+  const auto elapsed = std::max(0, year - polity.readinessYear);
+  return 1.0 - (1.0 - std::clamp(polity.readiness, 0.0, 1.0)) *
+                   std::exp(-static_cast<double>(elapsed) / 50.0);
+}
+
+double integrationAt(const ProvinceState &province, Year year) {
+  if (!province.conquestYear)
+    return 1.0;
+  const auto elapsed = std::max(0, year - *province.conquestYear);
+  return 1.0 - 0.8 * std::exp(-static_cast<double>(elapsed) / 100.0);
+}
 
 const ProvinceState *findProvince(const State &state, ProvinceId provinceId) {
   if (provinceId < 0 ||

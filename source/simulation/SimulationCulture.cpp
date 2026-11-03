@@ -2,12 +2,9 @@
 #include "simulation/SimulationState.h"
 
 #include "RandNum.h"
-#include "simulation/SimulationDevelopment.h"
-#include "simulation/SimulationWarfare.h"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace Arda::Simulation::culture {
 namespace {
@@ -20,40 +17,44 @@ bool chance(double probability) {
 }
 
 Fwg::Gfx::Colour randomColour() {
-  return {static_cast<unsigned char>(RandNum::getRandom<int>(256)),
-          static_cast<unsigned char>(RandNum::getRandom<int>(256)),
-          static_cast<unsigned char>(RandNum::getRandom<int>(256))};
+  return {static_cast<unsigned char>(RandNum::getRandom<int>(255)),
+          static_cast<unsigned char>(RandNum::getRandom<int>(255)),
+          static_cast<unsigned char>(RandNum::getRandom<int>(255))};
 }
 
 } // namespace
 
 void integrate(const Year nextYear, double centuries,
                const Configuration &configuration, State &state,
-               const AppendEvent &append) {
-  double stabilityThreshold = 0.0;
-  for (const auto &[polityId, strength] : state.polityStrengths)
-    stabilityThreshold = std::max(stabilityThreshold, strength.score * 0.5);
+               const AppendEvent &append,
+               std::span<const detail::AdministrationAssessment> administration) {
   for (ProvinceId provinceId = 0;
        provinceId < static_cast<ProvinceId>(state.provinces.size());
        ++provinceId) {
     const auto *province = state::findProvince(state, provinceId);
-    if (!province || !state.polityStrengths.contains(province->owner) ||
-        state.polityStrengths.at(province->owner).score < stabilityThreshold ||
-        province->culturePopulations.size() < 2)
+    if (!province)
       continue;
-    const auto dominantCulture = state.dominantCultureOf(provinceId);
-    for (const auto &[cultureId, culturalPopulation] :
-         province->culturePopulations) {
-      if (cultureId == dominantCulture)
-        continue;
-      const auto conversion = culturalPopulation *
-                              configuration.culturalIntegrationRatePerCentury *
-                              centuries;
-      if (conversion > 0.0)
-        append({nextYear, EventType::ConvertCulturePopulation, provinceId, -1,
-                NoPolity, NoPolity, dominantCulture, NoReligion, conversion,
-                0.0, "stable polity cultural integration", cultureId});
-    }
+    const auto *owner = state::findPolity(state, province->owner);
+    if (!owner || owner->primaryCulture < 0)
+      continue;
+    const auto primaryCulture = owner->primaryCulture;
+    const auto administrativeEfficiency = province->owner >= 0 &&
+            static_cast<size_t>(province->owner) < administration.size()
+        ? administration[static_cast<size_t>(province->owner)].efficiency() : 1.0;
+    const auto fraction = 1.0 - std::exp(-std::max(0.0, centuries) *
+        std::max(0.0, configuration.culturalIntegrationRatePerCentury) *
+        std::clamp(owner->stability, 0.0, 1.0) *
+        state::integrationAt(*province, nextYear) *
+        (0.5 + 0.5 * administrativeEfficiency));
+    const auto hasMinority = std::any_of(
+        province->culturePopulations.begin(), province->culturePopulations.end(),
+        [primaryCulture](const auto &entry) {
+          return entry.first != primaryCulture && entry.second > 0.0;
+        });
+    if (fraction > 0.0 && hasMinority)
+      append({nextYear, EventType::AssimilateProvinceCulture, provinceId, -1,
+              NoPolity, NoPolity, primaryCulture, NoReligion, fraction,
+              0.0, "cultural assimilation"});
   }
 }
 
@@ -122,67 +123,6 @@ void evolveAndReligions(const Year nextYear, double centuries,
       }
     }
 
-    const auto *polity = state::findPolity(state, province->owner);
-    if (!polity || polity->primaryCulture < 0)
-      continue;
-    const auto primaryCulture = polity->primaryCulture;
-    bool primaryCultureNeighbour = false;
-    for (const auto neighbourId : normalized.neighbours.at(provinceId)) {
-      const auto *neighbour = state::findProvince(state, neighbourId);
-      if (neighbour && neighbour->culture == primaryCulture) {
-        primaryCultureNeighbour = true;
-        break;
-      }
-    }
-
-    bool overseasAdoption = false;
-    if (!primaryCultureNeighbour && province->island &&
-        nextYear >= configuration.maritimeExpansionStartYear) {
-      double closestSeaDistance = std::numeric_limits<double>::max();
-      const auto routesToProvince = normalized.seaRoutesTo.find(provinceId);
-      const auto maritimeRange =
-          warfare::maritimeRangeForYear(nextYear, configuration);
-      if (routesToProvince != normalized.seaRoutesTo.end())
-        for (const auto &route : routesToProvince->second) {
-          if (route.distance > maritimeRange)
-            break;
-          if (route.distance >= closestSeaDistance)
-            continue;
-          const auto *source = state::findProvince(state, route.provinceId);
-          if (source && source->owner == province->owner && source->coastal) {
-            closestSeaDistance = route.distance;
-            break;
-          }
-        }
-      if (closestSeaDistance <= maritimeRange &&
-          chance(configuration.overseasCultureAdoptionChance * centuries *
-                 std::exp(-closestSeaDistance / maritimeRange)))
-        overseasAdoption = true;
-    }
-
-    if ((primaryCultureNeighbour || overseasAdoption) &&
-        province->culture != primaryCulture &&
-        chance(configuration.cultureAssimilationChance * centuries)) {
-      append({nextYear, EventType::SetCulture, provinceId, -1, NoPolity,
-              NoPolity, primaryCulture, NoReligion, 0.0, 0.0,
-              overseasAdoption ? "overseas primary culture adoption"
-                               : "polity primary culture expansion"});
-    } else if (province->culture != primaryCulture &&
-               !primaryCultureNeighbour &&
-               chance(configuration.primaryCultureChangeChance * centuries)) {
-      for (const auto neighbourId : normalized.neighbours.at(provinceId)) {
-        const auto *neighbour = state::findProvince(state, neighbourId);
-        if (!neighbour)
-          continue;
-        const auto neighbourCulture = neighbour->culture;
-        if (neighbourCulture != primaryCulture && neighbourCulture >= 0) {
-          append({nextYear, EventType::SetPrimaryCulture, -1, -1,
-                  province->owner, NoPolity, neighbourCulture, NoReligion, 0.0,
-                  0.0, "rare polity primary culture change"});
-          break;
-        }
-      }
-    }
   }
 }
 

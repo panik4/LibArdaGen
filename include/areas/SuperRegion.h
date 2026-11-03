@@ -14,10 +14,16 @@ struct Cluster : Fwg::Areas::Area {
     ar & regions;
   }
 };
+struct MonthlyWeather {
+ double deviation = 0, temperatureCelsius = 0, moisture = 0;
+ template<class Archive> void serialize(Archive &ar, const unsigned int) { ar & deviation & temperatureCelsius & moisture; }
+};
 class SuperRegion : public Fwg::Areas::Area {
 
 public:
   SuperRegion();
+  std::vector<MonthlyWeather> weatherMonths;
+  void refreshWeather();
 
   // containers
   std::vector<std::shared_ptr<ArdaRegion>> ardaRegions;

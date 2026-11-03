@@ -60,7 +60,7 @@ std::vector<ValidationError>
 HistorySimulation::validate(const State &state, Year year,
                             bool requireWholeRegions) const {
   return validation::validateState(state, configuration, provinceRegions, year,
-                                   requireWholeRegions);
+                                   requireWholeRegions, &provinceNeighbours);
 }
 
 std::optional<ArtifactPaths>

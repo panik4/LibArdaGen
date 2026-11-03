@@ -1,4 +1,5 @@
 #include "simulation/Simulation.h"
+#include <algorithm>
 #include <limits>
 
 namespace Arda::Simulation {
@@ -31,6 +32,22 @@ size_t EventStore::append(Event &&event) {
     }
   };
   switch (event.type) {
+  case EventType::SetSubjectRelation: {
+    auto &records = recordsSetSubjectRelation;
+    appendRecord(records, {event.polityId, event.previousPolityId,
+                           static_cast<SubjectKind>(std::clamp(event.parentId, 0, 2)), event.value});
+    break;
+  }
+  case EventType::SetAlliance: {
+    auto &records = recordsSetAlliance;
+    appendRecord(records, {event.polityId, event.previousPolityId, event.value});
+    break;
+  }
+  case EventType::AssimilateProvinceCulture: {
+    auto &records = recordsAssimilateProvinceCulture;
+    appendRecord(records, {event.provinceId, event.cultureId, event.value});
+    break;
+  }
   case EventType::InitializeProvince: {
     auto &records = recordsInitializeProvince;
     appendRecord(records,
@@ -246,7 +263,7 @@ size_t EventStore::append(Event &&event) {
          std::move(event.militaryInfluence),
          std::move(event.desiredMilitaryInfluence),
          std::move(event.partyControl), std::move(event.desiredPartyControl),
-         std::move(event.politicalMovements)});
+         std::move(event.politicalMovements), std::move(event.readiness)});
     break;
   }
   default:
@@ -256,6 +273,23 @@ size_t EventStore::append(Event &&event) {
 }
 
 namespace {
+void copyPayload(Event &event, const EventPayload<EventType::SetSubjectRelation> &payload) {
+  event.polityId = payload.subject;
+  event.previousPolityId = payload.overlord;
+  event.parentId = static_cast<int>(payload.kind);
+  event.value = payload.loyalty;
+}
+void copyPayload(Event &event, const EventPayload<EventType::SetAlliance> &payload) {
+  event.polityId = payload.left;
+  event.previousPolityId = payload.right;
+  event.value = payload.commitment;
+}
+void copyPayload(Event &event,
+                 const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
+  event.provinceId = payload.provinceId;
+  event.cultureId = payload.cultureId;
+  event.value = payload.fraction;
+}
 void copyPayload(Event &event,
                  const EventPayload<EventType::InitializeProvince> &payload) {
   event.provinceId = payload.provinceId;
@@ -502,6 +536,7 @@ void copyPayload(Event &event,
   event.partyControl = payload.partyControl;
   event.desiredPartyControl = payload.desiredPartyControl;
   event.politicalMovements = payload.politicalMovements;
+  event.readiness = payload.readiness;
 }
 } // namespace
 
@@ -568,7 +603,11 @@ size_t EventStore::bufferBytes() const {
          recordsSetCapital.capacity() *
              sizeof(EventPayload<EventType::SetCapital>) +
          recordsPolityUpdate.capacity() *
-             sizeof(EventPayload<EventType::PolityUpdate>);
+             sizeof(EventPayload<EventType::PolityUpdate>) +
+         recordsAssimilateProvinceCulture.capacity() *
+             sizeof(EventPayload<EventType::AssimilateProvinceCulture>) +
+         recordsSetSubjectRelation.capacity() * sizeof(EventPayload<EventType::SetSubjectRelation>) +
+         recordsSetAlliance.capacity() * sizeof(EventPayload<EventType::SetAlliance>);
 }
 
 size_t EventStore::dynamicBytesEstimate() const {

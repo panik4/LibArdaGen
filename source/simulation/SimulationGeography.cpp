@@ -1,4 +1,5 @@
 #include "simulation/SimulationGeography.h"
+#include "simulation/SimulationTerritory.h"
 
 #include "civilisation/CivilisationLayer.h"
 #include "utils/Cfg.h"
@@ -292,6 +293,7 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
     normalized.environments[provinceId] = environment;
   }
 
+  territory::prepareBorders(normalized);
   if (!buildSeaRoutes)
     return normalized;
 

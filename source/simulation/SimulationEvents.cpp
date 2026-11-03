@@ -2,9 +2,54 @@
 
 #include "simulation/SimulationState.h"
 
+#include <algorithm>
+
 namespace Arda::Simulation::events {
 
 namespace {
+void applyPayload(State &state, const EventHeader &header,
+                  const EventPayload<EventType::SetSubjectRelation> &event,
+                  std::string_view) {
+  if (event.overlord == NoPolity) {
+    state.subjects.erase(event.subject);
+    return;
+  }
+  const auto existing = state.subjects.find(event.subject);
+  const auto established = existing != state.subjects.end() &&
+                                   existing->second.overlord == event.overlord
+                               ? existing->second.establishedYear : header.year;
+  state.subjects[event.subject] = {event.overlord, event.kind,
+                                   std::clamp(event.loyalty, 0.0, 1.0), established};
+}
+void applyPayload(State &state, const EventHeader &header,
+                  const EventPayload<EventType::SetAlliance> &event,
+                  std::string_view) {
+  const std::pair<PolityId, PolityId> key = std::minmax(event.left, event.right);
+  if (event.commitment < 0.0) {
+    state.alliances.erase(key);
+    return;
+  }
+  const auto existing = state.alliances.find(key);
+  const auto established = existing == state.alliances.end()
+                               ? header.year : existing->second.establishedYear;
+  state.alliances[key] = {std::clamp(event.commitment, 0.0, 1.0), established};
+}
+void applyPayload(State &state, const EventHeader &,
+                  const EventPayload<EventType::AssimilateProvinceCulture> &event,
+                  std::string_view) {
+  auto *province = state::findProvince(state, event.provinceId);
+  if (!province) return;
+  const auto fraction = std::clamp(event.fraction, 0.0, 1.0);
+  double converted = 0.0;
+  for (auto &[cultureId, population] : province->culturePopulations) {
+    if (cultureId == event.cultureId) continue;
+    const auto amount = population * fraction;
+    population -= amount;
+    converted += amount;
+  }
+  if (converted > 0.0) province->culturePopulations[event.cultureId] += converted;
+  state::refreshDominantCulture(*province);
+}
 void updatePopulation(State &state, ProvinceId provinceId, double value) {
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, provinceId)) {
@@ -48,10 +93,13 @@ void assignPoliticalFields(Polity &polity, const Payload &event) {
 }
 
 template <class Payload>
-void applyProvinceTransfer(State &state, const Payload &event) {
+void applyProvinceTransfer(State &state, const EventHeader &header,
+                           const Payload &event) {
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
+    if (event.warId >= 0 && previousOwner != event.polityId)
+      province->conquestYear = header.year;
     province->owner = event.polityId;
     province->overseas = event.overseas;
     province->colony = event.colony;
@@ -113,12 +161,14 @@ void applyPayload(State &state, const EventHeader &header,
   }
 }
 
-void applyPayload(State &state, const EventHeader &,
+void applyPayload(State &state, const EventHeader &header,
                   const EventPayload<EventType::PolityUpdate> &event,
                   std::string_view) {
   if (auto *polity =
           ::Arda::Simulation::state::findPolity(state, event.polityId)) {
     assignPoliticalFields(*polity, event);
+    polity->readiness = std::clamp(event.readiness, 0.0, 1.0);
+    polity->readinessYear = header.year;
     polity->isTribe = event.governmentForm == GovernmentForm::Tribal;
   }
 }
@@ -130,9 +180,14 @@ void applyPayload(
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto sourceCulture = static_cast<CultureId>(event.parentId);
-    province->culturePopulations[sourceCulture] = std::max(
-        0.0, province->culturePopulations[sourceCulture] - event.value);
-    province->culturePopulations[event.cultureId] += event.value;
+    if (sourceCulture == event.cultureId)
+      return;
+    const auto source = province->culturePopulations.find(sourceCulture);
+    if (source == province->culturePopulations.end())
+      return;
+    const auto converted = std::clamp(event.value, 0.0, source->second);
+    source->second -= converted;
+    province->culturePopulations[event.cultureId] += converted;
     ::Arda::Simulation::state::refreshDominantCulture(*province);
   }
 }
@@ -180,16 +235,16 @@ void applyPayload(State &state, const EventHeader &header,
   }
 }
 
-void applyPayload(State &state, const EventHeader &,
+void applyPayload(State &state, const EventHeader &header,
                   const EventPayload<EventType::TransferProvince> &event,
                   std::string_view) {
-  applyProvinceTransfer(state, event);
+  applyProvinceTransfer(state, header, event);
 }
 
-void applyPayload(State &state, const EventHeader &,
+void applyPayload(State &state, const EventHeader &header,
                   const EventPayload<EventType::ConsolidateRegion> &event,
                   std::string_view) {
-  applyProvinceTransfer(state, event);
+  applyProvinceTransfer(state, header, event);
 }
 
 void applyPayload(State &state, const EventHeader &,
@@ -232,8 +287,16 @@ void applyPayload(State &state, const EventHeader &,
                   const EventPayload<EventType::SetCulture> &event,
                   std::string_view) {
   if (auto *province =
-          ::Arda::Simulation::state::findProvince(state, event.provinceId))
-    province->culture = event.cultureId;
+          ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
+    const auto source = province->culturePopulations.find(province->culture);
+    if (source != province->culturePopulations.end() &&
+        source->first != event.cultureId) {
+      const auto population = source->second;
+      province->culturePopulations.erase(source);
+      province->culturePopulations[event.cultureId] += population;
+    }
+    ::Arda::Simulation::state::refreshDominantCulture(*province);
+  }
 }
 
 void applyPayload(State &state, const EventHeader &header,
@@ -318,12 +381,14 @@ void applyPayload(State &, const EventHeader &,
   // Informational event; application intentionally has no state effect.
 }
 
-void applyPayload(State &state, const EventHeader &,
+void applyPayload(State &state, const EventHeader &header,
                   const EventPayload<EventType::ColonizeProvince> &event,
                   std::string_view) {
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
+    if (event.warId >= 0 && previousOwner != event.polityId)
+      province->conquestYear = header.year;
     province->owner = event.polityId;
     province->overseas = true;
     province->colony = true;

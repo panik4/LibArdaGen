@@ -87,17 +87,6 @@ bool prepareInput(
                                  {}});
     return false;
   }
-  if (configuration.targetEndPolityCount < 1 ||
-      configuration.targetEndPolityCount >
-          static_cast<int>(run.normalized.provinces.size())) {
-    run.result.errors.push_back(
-        {configuration.startYear,
-         "The target end polity count must be between one and the number of "
-         "eligible land provinces",
-         {},
-         {}});
-    return false;
-  }
   return true;
 }
 
@@ -178,7 +167,7 @@ void initializeWorld(const Configuration &configuration,
   std::vector<ProvinceId> shuffledProvinceIds = provinceIds;
   for (size_t index = shuffledProvinceIds.size(); index > 1; --index) {
     const auto swapIndex =
-        static_cast<size_t>(RandNum::getRandom<int>(static_cast<int>(index)));
+        static_cast<size_t>(RandNum::getRandom<int>(static_cast<int>(index) - 1));
     std::swap(shuffledProvinceIds[index - 1], shuffledProvinceIds[swapIndex]);
   }
   const auto seedCount = std::min<size_t>(1000, shuffledProvinceIds.size());
@@ -215,14 +204,14 @@ void initializeWorld(const Configuration &configuration,
     }
     while (!unassigned.empty() && frontier.size() > 0) {
       const auto source = provinceIds[frontier.select(
-          static_cast<size_t>(RandNum::getRandom<int>(frontier.size())))];
+          static_cast<size_t>(RandNum::getRandom<int>(static_cast<int>(frontier.size()) - 1)))];
       std::vector<ProvinceId> candidates;
       const auto owner = provinceOwners.at(source);
       for (const auto neighbourId : run.normalized.neighbours.at(source))
         if (unassigned.contains(neighbourId))
           candidates.push_back(neighbourId);
       const auto assigned = candidates[static_cast<size_t>(
-          RandNum::getRandom<int>(static_cast<int>(candidates.size())))];
+          RandNum::getRandom<int>(static_cast<int>(candidates.size()) - 1))];
       const auto assignedIndex = provinceIndices.at(assigned);
       unassigned.erase(assigned);
       // Reverse edges also handle directed adjacency. Update before marking the

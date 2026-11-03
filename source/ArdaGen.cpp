@@ -559,7 +559,10 @@ void ArdaGen::genCivilisationData() {
   ardaConfig.calculateTargetWorldPopulation();
   ardaConfig.calculateTargetWorldGdp();
 
-  Arda::Simulation::HistorySimulation simulation;
+  Arda::Simulation::Configuration simulationConfiguration;
+  simulationConfiguration.targetPolityCount =
+      static_cast<size_t>(std::max(1, ardaConfig.numCountries));
+  Arda::Simulation::HistorySimulation simulation{simulationConfiguration};
   const Arda::Simulation::Input input{ardaData.areaData.continents,
                                       &climateData, &terrainData};
   const auto result = simulation.runSimulation(input);
@@ -684,6 +687,7 @@ void ArdaGen::deriveCountries(
       areaData.regions, ardaData.areaData.regions, ardaData.countries,
       areaGenerationContext(Fwg::Cfg::Values()));
   mapCountries();
+  visualiseCountries(countryMap, worldMap);
 }
 
 bool ArdaGen::generateStrategicRegions(
@@ -698,6 +702,7 @@ bool ArdaGen::generateStrategicRegions(
   resetGeneratedLanguageWords(ardaData.civData);
   Civilization::nameSuperRegions(ardaData.areaData.superRegions,
                                  ardaData.areaData.regions);
+  for (auto &region : ardaData.areaData.superRegions) region->refreshWeather();
   return true;
 }
 
@@ -714,6 +719,7 @@ bool ArdaGen::loadStrategicRegions(
   resetGeneratedLanguageWords(ardaData.civData);
   Civilization::nameSuperRegions(ardaData.areaData.superRegions,
                                  ardaData.areaData.regions);
+  for (auto &region : ardaData.areaData.superRegions) region->refreshWeather();
   return true;
 }
 
@@ -732,7 +738,8 @@ Image ArdaGen::visualiseCountries(Fwg::Gfx::Image &countryBmp,
   Logging::logLine("Drawing borders");
   auto &config = Fwg::Cfg::Values();
   const auto stateBorderColour = Fwg::Gfx::Colour(0, 0, 0);
-  if (!countryBmp.initialised() || countryBmp.size() != config.processingArea) {
+  if (!countryBmp.initialised() || countryBmp.size() != config.processingArea ||
+      countryBmp.width() != config.width || countryBmp.height() != config.height) {
     countryBmp = Image(config.width, config.height, 24);
   }
   if (ID > -1) {

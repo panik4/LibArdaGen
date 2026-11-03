@@ -9,9 +9,9 @@ bool chance(double probability) {
 }
 
 Fwg::Gfx::Colour colour() {
-  return {static_cast<unsigned char>(RandNum::getRandom<int>(256)),
-          static_cast<unsigned char>(RandNum::getRandom<int>(256)),
-          static_cast<unsigned char>(RandNum::getRandom<int>(256))};
+  return {static_cast<unsigned char>(RandNum::getRandom<int>(255)),
+          static_cast<unsigned char>(RandNum::getRandom<int>(255)),
+          static_cast<unsigned char>(RandNum::getRandom<int>(255))};
 }
 
 } // namespace Arda::Simulation::random

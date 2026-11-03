@@ -1,5 +1,6 @@
 #include "simulation/SimulationDevelopment.h"
 #include "simulation/SimulationState.h"
+#include "simulation/SimulationWarfare.h"
 
 #include "RandNum.h"
 #include "utils/Cfg.h"
@@ -59,21 +60,75 @@ double polityCapacityAt(const Configuration &configuration, Year year) {
   multiplier = compound(multiplier,
                         configuration.renaissancePolityCapacityGrowthPerCentury,
                         std::min(year, industrialStart) - renaissanceStart);
-  return static_cast<double>(configuration.initialPolityCapacity) *
-         compound(multiplier,
+  return compound(multiplier,
                   configuration.industrialPolityCapacityGrowthPerCentury,
                   year - industrialStart);
 }
 
-double capacityExpansionMultiplier(const Configuration &configuration,
-                                   Year year, size_t territorySize) {
-  const auto capacity = polityCapacityAt(configuration, year);
-  if (capacity <= 0.0 || territorySize <= capacity)
-    return 1.0;
-  const auto overCapacity =
-      (static_cast<double>(territorySize) - capacity) / capacity;
-  return 1.0 /
-         (1.0 + configuration.overCapacityExpansionPenalty * overCapacity);
+std::vector<detail::AdministrationAssessment>
+assessAdministration(Year year, const Configuration &configuration,
+                     const detail::NormalizedInput &normalized,
+                     const State &state) {
+  std::vector<detail::AdministrationAssessment> result(state.polities.size());
+  std::vector<double> development(state.polities.size());
+  std::vector<size_t> counts(state.polities.size());
+  std::vector<const ArdaProvince *> capitals(state.polities.size());
+  for (size_t id = 0; id < state.polities.size(); ++id)
+    capitals[id] = state::capitalOf(state, static_cast<PolityId>(id)).get();
+  double totalArea = 0.0, totalDevelopment = 0.0;
+  size_t provinceCount = 0;
+  for (ProvinceId id = 0; id < static_cast<ProvinceId>(state.provinces.size()); ++id) {
+    const auto *province = state::findProvince(state, id);
+    if (!province) continue;
+    const auto environment = normalized.environments.find(id);
+    totalArea += environment == normalized.environments.end()
+                     ? 1.0 : static_cast<double>(std::max<size_t>(1, environment->second.area));
+    totalDevelopment += std::max(0.0, province->development);
+    ++provinceCount;
+  }
+  if (!provinceCount) return result;
+  const auto meanArea = totalArea / static_cast<double>(provinceCount);
+  const auto meanDevelopment = totalDevelopment / static_cast<double>(provinceCount);
+  const auto targetCount = std::max<size_t>(1, std::min(configuration.targetPolityCount, provinceCount));
+  const auto finalCapacity = std::max(1e-9, polityCapacityAt(configuration, configuration.targetYear));
+  const auto eraFactor = std::max(0.0, polityCapacityAt(configuration, year)) / finalCapacity;
+  const auto baseCapacity = 3.0 * static_cast<double>(provinceCount) /
+                            static_cast<double>(targetCount) * eraFactor;
+  for (ProvinceId id = 0; id < static_cast<ProvinceId>(state.provinces.size()); ++id) {
+    const auto *province = state::findProvince(state, id);
+    if (!province || province->owner < 0 ||
+        static_cast<size_t>(province->owner) >= result.size()) continue;
+    const auto owner = static_cast<size_t>(province->owner);
+    const auto environment = normalized.environments.find(id);
+    const auto area = environment == normalized.environments.end()
+                          ? 1.0 : static_cast<double>(std::max<size_t>(1, environment->second.area));
+    double distanceFactor = 1.0;
+    const auto geography = state.geography.find(id);
+    if (capitals[owner] && geography != state.geography.end() && geography->second)
+      distanceFactor += warfare::provinceCenterDistance(*capitals[owner], *geography->second) /
+                        std::max(1.0, configuration.warMaximumDistance);
+    result[owner].load += area / meanArea * distanceFactor *
+                          (2.0 - state::integrationAt(*province, year));
+    development[owner] += std::max(0.0, province->development);
+    ++counts[owner];
+  }
+  std::vector<double> oversight(result.size());
+  for (const auto &[subject, relation] : state.subjects)
+    if (subject >= 0 && relation.overlord >= 0 &&
+        static_cast<size_t>(subject) < result.size() &&
+        static_cast<size_t>(relation.overlord) < result.size())
+      oversight[relation.overlord] += result[subject].load * 0.15;
+  for (size_t owner = 0; owner < result.size(); ++owner) {
+    result[owner].load += oversight[owner];
+    const auto *polity = state::findPolity(state, static_cast<PolityId>(owner));
+    if (!polity || !counts[owner]) continue;
+    const auto relativeDevelopment = meanDevelopment > 0.0
+        ? (development[owner] / static_cast<double>(counts[owner])) / meanDevelopment : 1.0;
+    result[owner].capacity = baseCapacity *
+        (0.75 + 0.5 * std::clamp(polity->centralization, 0.0, 1.0)) *
+        std::clamp(relativeDevelopment, 0.75, 1.25);
+  }
+  return result;
 }
 
 using detail::AppendEvent;
@@ -98,7 +153,7 @@ void updateSuperRegionPhases(Year year, Year nextYear,
   } else if (!ordered.empty()) {
     std::rotate(ordered.begin(),
                 ordered.begin() +
-                    RandNum::getRandom<int>(static_cast<int>(ordered.size())),
+                    RandNum::getRandom<int>(static_cast<int>(ordered.size()) - 1),
                 ordered.end());
   }
   for (size_t index = 0; index < ordered.size(); ++index) {
@@ -117,7 +172,7 @@ void updateRegionalPhases(Year year, Year nextYear,
                           const AppendEvent &append) {
   for (const auto &[regionId, provinces] : normalized.regions) {
     const auto phase =
-        static_cast<RegionalPhase>(RandNum::getRandom<int>(3) - 1);
+        static_cast<RegionalPhase>(RandNum::getRandom<int>(2) - 1);
     append({nextYear, EventType::SetRegionalPhase, -1, regionId, NoPolity,
             NoPolity, -1, NoReligion,
             static_cast<double>(static_cast<int>(phase)), 0.0,

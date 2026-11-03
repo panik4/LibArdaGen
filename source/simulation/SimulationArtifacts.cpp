@@ -6,6 +6,25 @@ namespace Arda::Simulation::artifacts {
 
 namespace {
 void fillLogRow(EventLogRow &row,
+                const EventPayload<EventType::SetSubjectRelation> &payload) {
+  row.polityId = payload.subject;
+  row.previousPolityId = payload.overlord;
+  row.parentId = static_cast<int>(payload.kind);
+  row.value = payload.loyalty;
+}
+void fillLogRow(EventLogRow &row,
+                const EventPayload<EventType::SetAlliance> &payload) {
+  row.polityId = payload.left;
+  row.previousPolityId = payload.right;
+  row.value = payload.commitment;
+}
+void fillLogRow(EventLogRow &row,
+                const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
+  row.provinceId = payload.provinceId;
+  row.cultureId = payload.cultureId;
+  row.value = payload.fraction;
+}
+void fillLogRow(EventLogRow &row,
                 const EventPayload<EventType::InitializeProvince> &payload) {
   row.provinceId = payload.provinceId;
   row.regionId = payload.regionId;
@@ -262,6 +281,12 @@ const char *eventTypeName(EventType type) {
     return "SetCapital";
   case EventType::PolityUpdate:
     return "PolityUpdate";
+  case EventType::AssimilateProvinceCulture:
+    return "AssimilateProvinceCulture";
+  case EventType::SetSubjectRelation:
+    return "SetSubjectRelation";
+  case EventType::SetAlliance:
+    return "SetAlliance";
   }
   return "Unknown";
 }

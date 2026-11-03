@@ -45,6 +45,7 @@ struct Configuration {
   Year startYear = StartYear;
   Year regionOwnershipYear = 1700;
   Year targetYear = TargetYear;
+  size_t targetPolityCount = 100;
   int ancientStepYears = 100;
   int classicalStepYears = 50;
   int medievalStepYears = 20;
@@ -55,29 +56,17 @@ struct Configuration {
   Year renaissanceStartYear = 1450;
   Year industrialRevolutionStartYear = 1760;
   Year ideologicalTransitionStartYear = 1850;
-  int targetEndPolityCount = 100;
   int targetDevelopmentSuperRegionCount = 10;
   int superRegionCycleYears = 500;
   Year persistentDevelopmentStartYear = 1000;
-  Year colonizationStartYear = 1450;
-  Year polityAggressionStartYear = -3000;
   double superRegionNeighbourInfluence = 0.35;
   double culturalIntegrationRatePerCentury = 0.25;
-  double colonialSettlementRatePerCentury = 0.03;
   double populationGrowthPerCentury = 0.06;
   double developmentGrowthPerCentury = 0.01;
   int regionPhaseDurationYears = 300;
-  Year longDistanceMigrationStartYear = 1500;
   double ancientCapacityGrowthPerCentury = 0.005;
   double renaissanceCapacityGrowthPerCentury = 0.015;
   double industrialCapacityGrowthPerCentury = 0.08;
-  double migrationRatePerCentury = 0.04;
-  double longDistanceMigrationRatePerCentury = 0.01;
-  double aggressiveExpansionMultiplier = 2.0;
-  double aggressiveFragmentationMultiplier = 2.5;
-  double splitOffChance = 0.12;
-  int maximumImplosionSuccessors = 4;
-  size_t initialPolityCapacity = 4;
   double ancientPolityCapacityGrowthPerCentury = 0.04;
   double renaissancePolityCapacityGrowthPerCentury = 0.12;
   double industrialPolityCapacityGrowthPerCentury = 0.35;
@@ -85,35 +74,23 @@ struct Configuration {
   double successorFragmentationMultiplier = 0.2;
   size_t smallPolityProtectionSize = 4;
   double smallPolityFragmentationMultiplier = 0.05;
-  double overCapacityExpansionPenalty = 0.25;
   Year polityStabilizationStartYear = 1500;
   double postStabilizationFragmentationMultiplier = 0.35;
   double decayFragmentationChance = 0.001;
-  size_t lateSmallPolitySize = 2;
-  double lateSmallPolityConquestMultiplier = 3.0;
   double religionEmergenceChance = 0.005;
   Year maritimeExpansionStartYear = -1000;
-  double maritimeExpansionChance = 0.14;
   double maritimeRangeGrowthPerCentury = 0.12;
-  double maritimeColonizationMultiplier = 1.5;
-  double maritimeConquestMultiplier = 0.9;
-  double islandPolityMaritimeMultiplier = 5.0;
-  double landlockedPolityMaritimeMultiplier = 3.0;
   double warChancePerCentury = 0.25;
   double preIndustrialWarChanceMultiplier = 2.0;
   double initialLandWarRange = 100.0;
   double landWarRangeGrowthPerCentury = 0.12;
   double warMaximumDistance = 1200.0;
-  double warAllianceDistanceMultiplier = 0.5;
   size_t maximumWarAllianceMembers = 3;
   size_t maximumWarMaritimeTransfers = 2;
   double religionSpreadChance = 0.35;
   double religionConversionChance = 0.40;
   double religionSplitChance = 0.0005;
-  double cultureAssimilationChance = 0.35;
   double cultureSplitChance = 0.001;
-  double primaryCultureChangeChance = 0.0001;
-  double overseasCultureAdoptionChance = 0.01;
   double minimumPopulation = 1.0;
   double defaultPopulation = 100.0;
   double defaultDevelopment = 0.01;
@@ -127,50 +104,12 @@ struct Configuration {
   double stabilityRandomEventMinimumImpact = 0.05;
   double stabilityRandomEventMaximumImpact = 0.35;
   double successorPoliticalInheritance = 0.7;
-  double governmentTransitionChancePerCentury = 0.20;
-  Year governmentTransitionCooldownYears = 150;
-  Year modernGovernmentTransitionCooldownYears = 25;
-  double governmentTransitionRandomness = 0.35;
-  Year tribalGovernmentEndYear = 1000;
-  Year tradeRepublicEndYear = 1800;
-  double tribalGovernmentWeight = 0.15;
-  double kingdomGovernmentWeight = 1.0;
-  Year kingdomWeightReductionStartYear = 1600;
-  Year kingdomWeightReductionEndYear = 1936;
-  double lateKingdomGovernmentWeight = 0.25;
-  double tradeRepublicGovernmentWeight = 0.8;
-  double theocracyGovernmentWeight = 0.05;
-  Year theocracyEndYear = 1800;
-  double absolutismGovernmentWeight = 0.9;
-  double constitutionalMonarchyGovernmentWeight = 1.0;
-  double democracyGovernmentWeight = 1.0;
-  double communismGovernmentWeight = 0.8;
-  double fascismGovernmentWeight = 0.8;
   double centralizationMaximum = 0.9;
   double centralizationDevelopmentScale = 1.0;
   double centralizationConvergencePerCentury = 0.08;
   double centralizationVariation = 0.025;
   double centralizationAffinityMinimum = 0.75;
   double centralizationAffinityMaximum = 1.25;
-  double tradeRepublicChancePerCentury = 0.20;
-  double theocracyChancePerCentury = 0.12;
-  double absolutismChancePerCentury = 0.18;
-  double constitutionalMonarchyChancePerCentury = 0.16;
-  double ideologicalTransitionChancePerCentury = 0.12;
-  Year theocracyStartYear = -2000;
-  Year absolutismStartYear = 1600;
-  Year constitutionalMonarchyStartYear = 1800;
-  Year democracyStartYear = 1800;
-  Year communismStartYear = 1880;
-  Year fascismStartYear = 1880;
-  double democracyChancePerCentury = 0.14;
-  double communismChancePerCentury = 0.12;
-  double fascismChancePerCentury = 0.12;
-  double modernGovernmentDevelopmentThreshold = 1.0;
-  double modernGovernmentDevelopmentScale = 1.0;
-  double modernGovernmentMinimumPressure = 0.25;
-  double postIndustrialModernGovernmentMultiplier = 1.75;
-  Year postIndustrialModernGovernmentStartYear = 1880;
   PoliticalPowerDistribution politicalPowerPersistence{0.55, 0.55, 0.55, 0.55};
   double politicalPowerConvergencePerCentury = 0.35;
   double politicalPowerVariation = 0.04;
@@ -185,8 +124,6 @@ struct Configuration {
   double militaryInfluenceWarVictoryPressure = 0.12;
   double militaryInfluenceWarDefeatPressure = 0.08;
   double partyControlModernPressure = 0.10;
-  double militaryGovernmentThreshold = 0.65;
-  double partyStateThreshold = 0.65;
   double governmentPopularityDriftPerCentury = 0.18;
   double governmentPopularityVariation = 0.025;
   double governmentPopularityHysteresis = 0.04;
@@ -215,16 +152,12 @@ struct Configuration {
   double politicalGenericShockChancePerCentury = 0.12;
   double politicalGenericShockStrength = 0.25;
   Year politicalPressureDurationYears = 75;
-  double politicalGovernmentHysteresis = 0.08;
   double eraTraitChance = 0.8;
   double randomTraitShockChancePerCentury = 0.015;
   double warLossTraitChancePerCentury = 0.04;
   double olderEraTraitMultiplier = 0.15;
   double traitInitialStrength = 0.5;
   double traitShockStrength = 0.45;
-  double traitAcquisitionPressure = 1.0;
-  double traitRemovalThreshold = 0.05;
-  double traitStrengthConvergencePerCentury = 0.20;
   // Detailed route and settlement diagnostics; yearly progress stays enabled.
   bool enableWarfareDiagnostics = false;
 };
@@ -411,6 +344,8 @@ struct PoliticalPressureState {
   std::optional<Year> expiryYear;
 };
 
+enum class SubjectKind { Tributary, Dependent, ColonialAdministration };
+
 enum class EventType {
   InitializeProvince,
   CreatePolity,
@@ -436,7 +371,10 @@ enum class EventType {
   ColonizeProvince,
   ConsolidateRegion,
   SetCapital,
-  PolityUpdate
+  PolityUpdate,
+  AssimilateProvinceCulture,
+  SetSubjectRelation,
+  SetAlliance
 };
 
 // Transient producer input. Retained history uses compact EventStore payloads.
@@ -480,6 +418,7 @@ struct Event {
   double partyControl = 0.0;
   double desiredPartyControl = 0.0;
   std::map<int, double> politicalMovements;
+  double readiness = 1.0;
 };
 
 struct EventHeader {
@@ -490,6 +429,25 @@ struct EventHeader {
 };
 
 template <EventType Type> struct EventPayload;
+
+template <> struct EventPayload<EventType::SetSubjectRelation> {
+  PolityId subject = NoPolity;
+  PolityId overlord = NoPolity;
+  SubjectKind kind = SubjectKind::Tributary;
+  double loyalty = 0.0;
+};
+
+template <> struct EventPayload<EventType::SetAlliance> {
+  PolityId left = NoPolity;
+  PolityId right = NoPolity;
+  double commitment = -1.0;
+};
+
+template <> struct EventPayload<EventType::AssimilateProvinceCulture> {
+  ProvinceId provinceId = -1;
+  CultureId cultureId = -1;
+  double fraction = 0.0;
+};
 
 template <> struct EventPayload<EventType::InitializeProvince> {
   ProvinceId provinceId = -1;
@@ -708,6 +666,7 @@ template <> struct EventPayload<EventType::PolityUpdate> {
   double partyControl = 0.0;
   double desiredPartyControl = 0.0;
   std::map<int, double> politicalMovements;
+  double readiness = 1.0;
 };
 
 class EventStore {
@@ -801,6 +760,15 @@ public:
     case EventType::PolityUpdate:
       return std::forward<Visitor>(visitor)(
           entry, recordsPolityUpdate.at(entry.payloadIndex));
+    case EventType::AssimilateProvinceCulture:
+      return std::forward<Visitor>(visitor)(
+          entry, recordsAssimilateProvinceCulture.at(entry.payloadIndex));
+    case EventType::SetSubjectRelation:
+      return std::forward<Visitor>(visitor)(
+          entry, recordsSetSubjectRelation.at(entry.payloadIndex));
+    case EventType::SetAlliance:
+      return std::forward<Visitor>(visitor)(
+          entry, recordsSetAlliance.at(entry.payloadIndex));
     }
     throw std::invalid_argument("Unknown simulation event type");
   }
@@ -858,6 +826,9 @@ private:
       recordsConsolidateRegion;
   std::vector<EventPayload<EventType::SetCapital>> recordsSetCapital;
   std::vector<EventPayload<EventType::PolityUpdate>> recordsPolityUpdate;
+  std::vector<EventPayload<EventType::AssimilateProvinceCulture>> recordsAssimilateProvinceCulture;
+  std::vector<EventPayload<EventType::SetSubjectRelation>> recordsSetSubjectRelation;
+  std::vector<EventPayload<EventType::SetAlliance>> recordsSetAlliance;
 };
 
 struct Polity {
@@ -889,6 +860,8 @@ struct Polity {
   double armyTradition = 0.0;
   double navyTradition = 0.0;
   double stability = 0.5;
+  double readiness = 1.0;
+  Year readinessYear = StartYear;
   std::map<int, double> politicalMovements;
 };
 
@@ -923,6 +896,7 @@ struct ProvinceState {
   bool island = false;
   bool overseas = false;
   bool colony = false;
+  std::optional<Year> conquestYear;
 };
 
 struct DevelopmentSuperRegion {
@@ -945,10 +919,24 @@ struct SimulationPoliticalDirectionStrength {
   double share = 0.0;
 };
 
+struct SubjectRelation {
+  PolityId overlord = NoPolity;
+  SubjectKind kind = SubjectKind::Tributary;
+  double loyalty = 0.7;
+  Year establishedYear = StartYear;
+};
+
+struct AllianceRelation {
+  double commitment = 0.75;
+  Year establishedYear = StartYear;
+};
+
 struct State {
   Year year = StartYear;
   std::vector<ProvinceState> provinces;
   std::vector<Polity> polities;
+  std::map<PolityId, SubjectRelation> subjects;
+  std::map<std::pair<PolityId, PolityId>, AllianceRelation> alliances;
   std::map<CultureId, CultureLineage> cultures;
   std::map<ReligionId, ReligionLineage> religions;
   std::map<RegionId, RegionalPhase> regionalPhases;
@@ -1002,6 +990,8 @@ struct PolityTimelineSnapshot {
   double populationDensity = 0.0;
 };
 
+enum class CampaignObjective { TerritorialAcquisition, Subjugation, ColonialExpansion, Independence };
+
 struct WarEvent {
   int id = -1;
   Year year = StartYear;
@@ -1010,6 +1000,11 @@ struct WarEvent {
   std::vector<PolityId> winners;
   std::vector<PolityId> losers;
   std::vector<std::size_t> transferEventIndices;
+  std::vector<std::size_t> relationshipEventIndices;
+  CampaignObjective objective = CampaignObjective::TerritorialAcquisition;
+  PolityId beneficiary = NoPolity;
+  double attackerPower = 0.0;
+  double defenderPower = 0.0;
 };
 
 struct GovernmentTransitionDiagnostics {
@@ -1120,12 +1115,25 @@ struct SimulationFormableExport {
   std::vector<ProvinceId> requiredProvinceIds;
   std::vector<RegionId> requiredRegionIds;
   PolityId currentOwnerId = NoPolity;
+  // Current holders of required territory; currentOwnerId is set only when
+  // one country already owns the entire historical territory.
+  std::vector<PolityId> candidateOwnerIds;
+};
+
+struct SimulationBalanceStatistics {
+  size_t countryCount = 0;
+  size_t independentPowerCount = 0;
+  double topThreeLandShare = 0.0;
+  double topThreePowerShare = 0.0;
 };
 
 struct SimulationExport {
+  SimulationBalanceStatistics balance;
   Year year = StartYear;
   std::map<ProvinceId, SimulationProvinceExport> provinces;
   std::map<PolityId, SimulationPolityExport> polities;
+  std::map<PolityId, SubjectRelation> subjects;
+  std::map<std::pair<PolityId, PolityId>, AllianceRelation> alliances;
   std::map<CultureId, CultureLineage> cultures;
   std::map<ReligionId, ReligionLineage> religions;
   std::map<RegionId, std::vector<ProvinceId>> regions;

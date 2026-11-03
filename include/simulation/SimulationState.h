@@ -24,6 +24,8 @@ const std::shared_ptr<ArdaProvince> &capitalOf(const State &state,
                                                PolityId polityId);
 
 void refreshDominantCulture(ProvinceState &province);
+double integrationAt(const ProvinceState &province, Year year);
+double readinessAt(const Polity &polity, Year year);
 void relocateCapital(State &state, PolityId polityId);
 
 } // namespace Arda::Simulation::state

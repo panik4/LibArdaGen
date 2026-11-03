@@ -7,8 +7,11 @@ namespace Arda::Simulation::development {
 double capacityEraMultiplier(const Configuration &configuration, Year year);
 double phaseMultiplier(RegionalPhase phase);
 double polityCapacityAt(const Configuration &configuration, Year year);
-double capacityExpansionMultiplier(const Configuration &configuration,
-                                   Year year, size_t territorySize);
+std::vector<detail::AdministrationAssessment>
+assessAdministration(Year year, const Configuration &configuration,
+                     const detail::NormalizedInput &normalized,
+                     const State &state);
+
 
 void updateSuperRegionPhases(Year year, Year nextYear,
                              const Configuration &configuration, State &state,

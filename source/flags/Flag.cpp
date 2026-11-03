@@ -28,7 +28,7 @@ Colour pickDistinctColour(const std::vector<Colour> &pool,
     if (distance == bestDistance) best.push_back(c);
   }
   const auto &choices = valid.empty() ? best : valid;
-  return choices[RandNum::getRandom(choices.size())];
+  return choices[RandNum::getRandom(choices.size() - 1)];
 }
 std::string trim(std::string s) {
   const std::string whitespace = std::string(" ") + char(9) + char(13) + char(10);
@@ -92,7 +92,7 @@ std::vector<Flag::SymbolTemplate> Flag::symbolTemplates;
 Flag::Flag(int width, int height, Arda::Utils::Ideology ideology) : width(width), height(height) {
   if (width != 82 || height != 52) throw std::runtime_error("Flag generation requires 82x52");
   if (!resourcesLoaded) throw std::runtime_error("Flag resources have not been initialized");
-  const auto &background = flagTemplates[RandNum::getRandom(flagTemplates.size())];
+  const auto &background = flagTemplates[RandNum::getRandom(flagTemplates.size() - 1)];
   image = background.image;
   recolourBackground(background.info);
   if (background.info.applySymbol) compositeSymbol(background.info, ideology);
@@ -116,7 +116,7 @@ void Flag::compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology)
     if (symbol.info.allowedIdeologies.contains(ideology))
       eligible.push_back(&symbol);
   if (eligible.empty()) return;
-  const auto &entry = *eligible[RandNum::getRandom(eligible.size())];
+  const auto &entry = *eligible[RandNum::getRandom(eligible.size() - 1)];
   const int size = static_cast<int>(52 * info.reductionFactor);
   const auto symbol = resize(size, size, entry.image, 52, 52);
   Colour replacement;
