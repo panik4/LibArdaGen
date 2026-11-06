@@ -13,6 +13,12 @@
 #include "utils/Logging.h"
 #include <map>
 namespace Arda::Countries {
+void refreshTerritoryData(
+    std::map<std::string, std::shared_ptr<Country>> &countries,
+    std::vector<std::shared_ptr<Fwg::Areas::Region>> &baseRegions,
+    std::vector<std::shared_ptr<ArdaRegion>> &regions,
+    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
+    const Fwg::Areas::AreaGenerationContext &context);
 
 // ardaRegions are used for every single game,
 std::shared_ptr<ArdaRegion>

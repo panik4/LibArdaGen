@@ -91,6 +91,8 @@ protected:
   // Refresh generic classifications before virtual game conversion.
   void refreshTerrain();
   virtual void economyDataChanged() {}
+  void resetSimulationDerivedData();
+  virtual void invalidateGameSimulationData() {}
   void invalidateLocationData();
   virtual void invalidateGameLocationData() {}
   void completeLocationUpdate(
@@ -175,6 +177,7 @@ public:
   // map base regions to generic paradox compatible game regions
   virtual void mapRegions();
   virtual void mapCountries();
+  void refreshCountryTerritories();
   // apply values read from a file to override generated data
   void applyRegionInput();
   void applyCountryInput();

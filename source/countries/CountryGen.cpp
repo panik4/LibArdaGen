@@ -411,11 +411,6 @@ void deriveCountries(
     region->claims.clear();
   }
 
-  std::map<int, std::shared_ptr<Arda::ArdaProvince>> provincesById;
-  for (const auto &province : ardaProvinces)
-    if (province)
-      provincesById.emplace(province->ID, province);
-
   std::map<int, std::shared_ptr<ArdaRegion>> regionsById;
   for (const auto &region : ardaRegions)
     if (region)
@@ -435,30 +430,32 @@ void deriveCountries(
     countries.emplace(country->tag, country);
   }
 
-  for (const auto &[provinceId, provinceExport] : simulationExport.provinces) {
-    const auto province = provincesById.find(provinceId);
-    if (province == provincesById.end())
-      continue;
-    province->second->owner = "P" + std::to_string(provinceExport.polityId);
-    const auto country = countriesByPolity.find(provinceExport.polityId);
-    if (country != countriesByPolity.end())
-      country->second->ownedProvinces.push_back(province->second);
-  }
-
-  for (const auto &[polityId, polityExport] : simulationExport.polities) {
-    const auto country = countriesByPolity.find(polityId);
-    if (country == countriesByPolity.end())
-      continue;
-    for (const auto regionId : polityExport.regionIds) {
-      const auto region = regionsById.find(regionId);
-      if (region == regionsById.end())
-        continue;
-      country->second->ownedRegions.push_back(region->second);
-      region->second->owner = country->second;
-      region->second->assigned = true;
+  // Simulation territory is province-based: several polities can list the
+  // same region. Convert that territory into exclusive game-region ownership.
+  for (const auto &[regionId, region] : regionsById) {
+    std::map<int, size_t> areaByPolity;
+    for (const auto &province : region->ardaProvinces) {
+      if (!province) continue;
+      const auto exported = simulationExport.provinces.find(province->ID);
+      if (exported == simulationExport.provinces.end() ||
+          !countriesByPolity.contains(exported->second.polityId)) continue;
+      areaByPolity[exported->second.polityId] += province->size();
     }
+    if (areaByPolity.empty()) continue;
+    auto winner = areaByPolity.begin();
+    for (auto candidate = std::next(winner); candidate != areaByPolity.end(); ++candidate)
+      if (candidate->second > winner->second) winner = candidate;
+    const auto &country = countriesByPolity.at(winner->first);
+    country->ownedRegions.push_back(region);
+    region->owner = country;
+    region->assigned = true;
   }
-
+  // Provinces must agree with the resulting whole-region assignment before
+  // naming and country-specific calculations run.
+  for (const auto &province : ardaProvinces)
+    if (province) province->owner.clear();
+  for (const auto &[polityId, country] : countriesByPolity)
+    country->evaluateProvinces();
   for (const auto &[polityId, territory] : simulationExport.cores) {
     const auto country = countriesByPolity.find(polityId);
     if (country == countriesByPolity.end())

@@ -552,7 +552,35 @@ void ArdaGen::deriveCultureData() {
   gatherStatistics();
 }
 
+void ArdaGen::resetSimulationDerivedData() {
+  for (auto &[tag, country] : ardaData.countries) {
+    if (!country) continue;
+    country->neighbourCountries.clear();
+    country->ownedRegions.clear();
+    country->ownedProvinces.clear();
+  }
+  for (auto &region : ardaData.areaData.regions) {
+    if (!region) continue;
+    region->owner.reset();
+    region->cores.clear();
+    region->claims.clear();
+    region->assigned = false;
+    region->resources.clear();
+  }
+  for (auto &province : ardaData.areaData.provinces)
+    if (province) province->owner.clear();
+  ardaData.countries.clear();
+  ardaData.countriesByRank.clear();
+  ardaData.countryImportanceScores.clear();
+  ardaData.simulationExport = {};
+  ardaStats.totalCountries = ardaStats.totalColonialCountries = 0;
+  ardaStats.totalResources.clear();
+  countryMap = {};
+  invalidateGameSimulationData();
+}
+
 void ArdaGen::genCivilisationData() {
+  resetSimulationDerivedData();
   economyDataChanged();
   Fwg::Utils::Randomisation::resetRandomisation();
   clearLocations();
@@ -592,6 +620,11 @@ void ArdaGen::genCivilisationData() {
   gatherStatistics();
 }
 
+void ArdaGen::refreshCountryTerritories() {
+  Countries::refreshTerritoryData(ardaData.countries, areaData.regions,
+      ardaData.areaData.regions, ardaData.areaData.provinces,
+      areaGenerationContext(Fwg::Cfg::Values()));
+}
 void ArdaGen::generateCountries(
     std::function<std::shared_ptr<Country>()> factory) {
   Fwg::Utils::Randomisation::resetRandomisation();
@@ -606,9 +639,7 @@ void ArdaGen::generateCountries(
   }
   //  first gather generic neighbours, they will be mapped to hoi4 countries
   //  in mapCountries
-  Arda::Countries::evaluateCountryNeighbours(
-      areaData.regions, ardaData.areaData.regions, ardaData.countries,
-      areaGenerationContext(Fwg::Cfg::Values()));
+  refreshCountryTerritories();
   Fwg::Utils::Logging::logLine("Visualising Countries");
   visualiseCountries(countryMap, worldMap);
   Fwg::Gfx::Png::save(countryMap,
@@ -626,9 +657,7 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
         ardaConfig.generationAge, factory, ardaData.areaData.regions, ardaData.countries,
         ardaData.civData, ardaData.nData, Fwg::Parsing::readFile(path));
   }
-  Arda::Countries::evaluateCountryNeighbours(
-      areaData.regions, ardaData.areaData.regions, ardaData.countries,
-      areaGenerationContext(Fwg::Cfg::Values()));
+  refreshCountryTerritories();
   mapCountries();
   visualiseCountries(countryMap, worldMap);
 }
@@ -641,9 +670,7 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
                                    ardaData.areaData.regions, ardaData.countries,
                                    ardaData.civData, ardaData.nData, inputImage);
   }
-  Arda::Countries::evaluateCountryNeighbours(
-      areaData.regions, ardaData.areaData.regions, ardaData.countries,
-      areaGenerationContext(Fwg::Cfg::Values()));
+  refreshCountryTerritories();
   mapCountries();
   visualiseCountries(countryMap, worldMap);
 }
@@ -683,9 +710,7 @@ void ArdaGen::deriveCountries(
         ardaConfig.numCountries, ardaData.areaData.regions, ardaData.countries,
         ardaData.areaData.provinces, ardaData.civData, ardaData.nData);
   }
-  Arda::Countries::evaluateCountryNeighbours(
-      areaData.regions, ardaData.areaData.regions, ardaData.countries,
-      areaGenerationContext(Fwg::Cfg::Values()));
+  refreshCountryTerritories();
   mapCountries();
   visualiseCountries(countryMap, worldMap);
 }

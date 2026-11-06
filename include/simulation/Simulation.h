@@ -881,6 +881,12 @@ struct ReligionLineage {
   Fwg::Gfx::Colour colour;
 };
 
+struct FormerOwnership {
+  Year lostYear = StartYear;
+  Year establishedYears = 0;
+  double integrationAtLoss = 0.0;
+};
+
 struct ProvinceState {
   bool initialized = false;
   PolityId owner = NoPolity;
@@ -897,6 +903,9 @@ struct ProvinceState {
   bool overseas = false;
   bool colony = false;
   std::optional<Year> conquestYear;
+  Year ownershipSince = StartYear;
+  double integrationOnConquest = 0.2;
+  std::map<PolityId, FormerOwnership> formerOwners;
 };
 
 struct DevelopmentSuperRegion {

@@ -638,7 +638,9 @@ PolityId selectDefender(
                   maritimeRange, state, normalized, &homeCosts)).first->second : found->second;
         } else factor = territory::concessionFactor(bundle, attackerId, nextYear, landWarRange,
             maritimeRange, state, normalized, &homeCosts);
-        score /= territory::concessionCost(acquisitionCost, factor);
+        const auto reclaim = territory::reconquestStrength(bundle, attackerId, nextYear, state, normalized);
+        score *= 1.0 + 8.0 * reclaim;
+        score /= territory::concessionCost(acquisitionCost, factor, reclaim);
         if (score > bestScore && (contact > 0 || score > 0)) { bestScore = score; best = id; }
       }
       if (best >= 0) {
@@ -932,15 +934,16 @@ void settleTransfers(Year nextYear, const Configuration &configuration,
         }
         const auto contact = static_cast<double>(owned) /
             std::max<size_t>(1, graph.neighboursOf(target).size());
+        const auto reclaim = territory::reconquestStrength(graph.provincesOf(target), recipient, nextYear, state, normalized);
         const auto cost = territory::concessionCost(
             1.0 + distance / std::max(1.0, landing ? maritimeRange : landRange) +
                           (landing ? 0.5 : 1.0 - contact),
             territory::concessionFactor(graph.provincesOf(target), recipient, nextYear,
-                landRange, maritimeRange, state, normalized, &homeCosts));
+                landRange, maritimeRange, state, normalized, &homeCosts), reclaim);
         if (cost > capacity && acquired > 0) continue;
         Candidate candidate{unit, front.started ? front.depth.at(unit) : 0,
                             recipient, landing,
-                            geography::cohesion(landing ? 0.0 : distance, landRange,
+                            (1.0 + 8.0 * reclaim) * geography::cohesion(landing ? 0.0 : distance, landRange,
                                 static_cast<double>(owned) /
                                 std::max<size_t>(1, graph.neighboursOf(target).size())),
                             distance, cost, foreign};
@@ -962,7 +965,8 @@ void settleTransfers(Year nextYear, const Configuration &configuration,
       const auto donor = losers.front();
       const auto recipient = candidate.recipient;
       std::vector<ProvinceId> offer;
-      double offerRate = candidate.cost;
+      double offerRate = candidate.cost / (1.0 + 8.0 * territory::reconquestStrength(
+          graph.provincesOf(graph.units[candidate.unit]), recipient, nextYear, state, normalized));
       const auto recipientHoldings = territory::holdings(recipient, territories.at(recipient),
           nextYear, maritimeRange, state, normalized);
       std::set<ProvinceId> homePorts;
@@ -1019,14 +1023,16 @@ void settleTransfers(Year nextYear, const Configuration &configuration,
           price += 1.0 + distance / graph.units[unit].provinceCount / std::max(1.0, landRange) +
               (landing ? 0.5 + seaDistance / std::max(1.0, maritimeRange) : 1.0 - contacts / std::max(1.0, edges));
         }
+        const auto reclaim = territory::reconquestStrength(h.provinces, recipient, nextYear, state, normalized);
         price = units.size() * territory::concessionCost(price / units.size(),
             territory::concessionFactor(h.provinces, recipient, nextYear,
-                landRange, maritimeRange, state, normalized, &homeCosts));
-        if (price > capacity || price / units.size() >= offerRate) continue;
+                landRange, maritimeRange, state, normalized, &homeCosts), reclaim);
+        const auto priorityRate = price / units.size() / (1.0 + 8.0 * reclaim);
+        if (price > capacity || priorityRate >= offerRate) continue;
         if (!acquisitionPreservesComponents(h.provinces, recipient, landing, normalized.neighbours, state.provinces) ||
             !removalPreservesComponents(h.provinces, normalized.neighbours, state.provinces, connectivity) ||
             !territory::supportedTransfer(h.provinces, recipient, nextYear, maritimeRange, state, normalized, territories)) continue;
-        offer = h.provinces; offerRate = price / units.size();
+        offer = h.provinces; offerRate = priorityRate;
       }
       if (!offer.empty()) {
         const auto *home = state::findProvince(state, state.polities[recipient].capitalProvince);

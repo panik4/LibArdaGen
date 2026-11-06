@@ -98,8 +98,7 @@ void applyProvinceTransfer(State &state, const EventHeader &header,
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
-    if (event.warId >= 0 && previousOwner != event.polityId)
-      province->conquestYear = header.year;
+    ::Arda::Simulation::state::rememberOwnershipChange(*province, event.polityId, header.year, event.warId >= 0);
     province->owner = event.polityId;
     province->overseas = event.overseas;
     province->colony = event.colony;
@@ -207,6 +206,7 @@ void applyPayload(State &state, const EventHeader &header,
         ::Arda::Simulation::state::ensureProvince(state, event.provinceId);
     province = {};
     province.initialized = true;
+    province.ownershipSince = header.year;
     province.owner = event.polityId;
     province.culture = event.cultureId;
     province.religion = event.religionId;
@@ -387,8 +387,7 @@ void applyPayload(State &state, const EventHeader &header,
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
-    if (event.warId >= 0 && previousOwner != event.polityId)
-      province->conquestYear = header.year;
+    ::Arda::Simulation::state::rememberOwnershipChange(*province, event.polityId, header.year, event.warId >= 0);
     province->owner = event.polityId;
     province->overseas = true;
     province->colony = true;

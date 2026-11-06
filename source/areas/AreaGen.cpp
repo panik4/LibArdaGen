@@ -1,5 +1,6 @@
 #include "areas/AreaGen.h"
 namespace Arda::Areas {
+constexpr double landStrategicRegionDensity = 110.0 * 6.0;
 
 // Helper function to free smaller clusters from a super region
 void freeSmallerClustersFromSuperRegion(
@@ -304,6 +305,64 @@ void reassignRemovedCenterFixRegions(
   }
 }
 
+// Geography subtypes remain unchanged. Strategic grouping depends on whether
+// the whole island can support one cell at the requested land-cell density.
+std::map<int, Fwg::Areas::AreaType> classifyStrategicRegionAreas(
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
+    const float superRegionFactor) {
+  using Fwg::Areas::AreaSubType;
+  using Fwg::Areas::AreaType;
+  std::map<int, size_t> landmassAreas;
+  size_t totalPixels = 0;
+  for (const auto &region : regions) {
+    totalPixels += region->pixels.size();
+    for (const auto &province : region->provinces)
+      if (province->isLand() && province->landMassID >= 0)
+        landmassAreas[province->landMassID] += province->size();
+  }
+  // Existing land count = land share * 660 * factor, so its target cell
+  // area is total map area / (660 * factor). Use the continuous count to
+  // avoid rounding or a circular dependency on which islands are promoted.
+  const double targetLandArea =
+      totalPixels / (landStrategicRegionDensity * superRegionFactor);
+  std::map<int, AreaType> types;
+  for (const auto &region : regions) {
+    const auto subtype = region->areaSubType;
+    const bool island = subtype == AreaSubType::Island ||
+                        subtype == AreaSubType::CoastalIsland;
+    const bool water = island || subtype == AreaSubType::Ocean ||
+                       subtype == AreaSubType::OceanCoastal ||
+                       subtype == AreaSubType::OceanIslandCoastal ||
+                       subtype == AreaSubType::OceanMixedCoastal ||
+                       subtype == AreaSubType::IslandEncompassingLake;
+    types[region->ID] = water ? AreaType::Sea : AreaType::Land;
+    if (island) {
+      // A state can contain several islands. Use its dominant landmass,
+      // while measuring that landmass across every state on the map.
+      std::map<int, size_t> overlap;
+      for (const auto &province : region->provinces)
+        if (province->isLand() && province->landMassID >= 0)
+          overlap[province->landMassID] += province->size();
+      auto dominant = std::max_element(overlap.begin(), overlap.end(),
+          [](const auto &a, const auto &b) { return a.second < b.second; });
+      if (dominant != overlap.end() &&
+          landmassAreas.at(dominant->first) >= targetLandArea)
+        types[region->ID] = AreaType::Land;
+    }
+  }
+  // Lakes inside a promoted island belong to its land grouping too.
+  for (const auto &region : regions)
+    if (region->areaSubType == AreaSubType::IslandEncompassingLake)
+      for (const auto &neighbour : region->neighbours)
+        if (neighbour && types.at(neighbour->ID) == AreaType::Land &&
+            (neighbour->areaSubType == AreaSubType::Island ||
+             neighbour->areaSubType == AreaSubType::CoastalIsland)) {
+          types[region->ID] = AreaType::Land;
+          break;
+        }
+  return types;
+}
+
 void generateSuperRegionVoronoi(
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     const float &superRegionFactor, std::vector<std::vector<int>> &landVoronois,
@@ -311,19 +370,12 @@ void generateSuperRegionVoronoi(
   const auto &config = Fwg::Cfg::Values();
   std::vector<int> waterAreaPixels;
   std::vector<int> landAreaPixels;
-  for (auto &region : ardaRegions) {
-    // as per types, group the regions. Land and lake together, while ocean
-    // and islands together. MixedLand is landArea sum up all the province
-    // pixels of the region in one vector
+  for (auto &region : ardaRegions)
     region->pixels = region->gatherPixels();
-    if (region->areaSubType == Fwg::Areas::AreaSubType::Ocean ||
-        region->areaSubType == Fwg::Areas::AreaSubType::OceanCoastal ||
-        region->areaSubType == Fwg::Areas::AreaSubType::OceanIslandCoastal ||
-        region->areaSubType == Fwg::Areas::AreaSubType::OceanMixedCoastal ||
-        region->areaSubType == Fwg::Areas::AreaSubType::CoastalIsland ||
-        region->areaSubType == Fwg::Areas::AreaSubType::Island ||
-        region->areaSubType ==
-            Fwg::Areas::AreaSubType::IslandEncompassingLake) {
+  const auto strategicTypes =
+      classifyStrategicRegionAreas(ardaRegions, superRegionFactor);
+  for (auto &region : ardaRegions) {
+    if (strategicTypes.at(region->ID) == Fwg::Areas::AreaType::Sea) {
       waterAreaPixels.insert(waterAreaPixels.end(), region->pixels.begin(),
                              region->pixels.end());
     } else {
@@ -352,7 +404,7 @@ void generateSuperRegionVoronoi(
   }
   // calculate the amount of strategic regions we want to have
   int landSuperRegions = landAreaPixels.empty() ? 0 : std::max(1,
-      static_cast<int>(landShare * 110.0 * 6.0 * superRegionFactor));
+      static_cast<int>(landShare * landStrategicRegionDensity * superRegionFactor));
   int waterSuperRegions = waterAreaPixels.empty() ? 0 : std::max(1,
       static_cast<int>(waterShare * 110.0 * 3.0 * superRegionFactor));
 

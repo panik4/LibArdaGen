@@ -25,6 +25,9 @@ const std::shared_ptr<ArdaProvince> &capitalOf(const State &state,
 
 void refreshDominantCulture(ProvinceState &province);
 double integrationAt(const ProvinceState &province, Year year);
+double reconquestStrength(const ProvinceState &province, PolityId owner, Year year);
+double integrationAfterConquest(const ProvinceState &province, PolityId owner, Year year);
+void rememberOwnershipChange(ProvinceState &province, PolityId owner, Year year, bool conquest);
 double readinessAt(const Polity &polity, Year year);
 void relocateCapital(State &state, PolityId polityId);
 

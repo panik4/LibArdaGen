@@ -65,8 +65,12 @@ std::vector<Holding> holdings(PolityId owner, std::span<const ProvinceId> provin
       for (auto next : adjacent->second) if (remaining.erase(next)) h.provinces.push_back(next);
     }
     h.supported = h.home;
-    if (h.home) for (auto id : h.provinces)
-      if (state.provinces[id].owner == owner && state.provinces[id].coastal && state::integrationAt(state.provinces[id], year) >= 0.6) ports.insert(id);
+    if (h.home) for (auto id : h.provinces) {
+      const auto &province = state.provinces[id];
+      const auto integration = province.owner == owner ? state::integrationAt(province, year)
+          : state::integrationAfterConquest(province, owner, year);
+      if (province.coastal && integration >= 0.6) ports.insert(id);
+    }
     result.push_back(std::move(h));
   }
   if (result.size() <= 1) return result;
@@ -157,12 +161,28 @@ std::optional<PolityId> consolidationOwner(std::span<const ProvinceId> region,
   return {};
 }
 
-double concessionCost(double geographicCost, double factor) {
+double reconquestStrength(std::span<const ProvinceId> provinces, PolityId recipient,
+    Year year, const State &state, const detail::NormalizedInput &input) {
+  double total = 0.0, claims = 0.0;
+  for (auto id : provinces) {
+    const auto &province = state.provinces[id];
+    if (province.owner == recipient) continue;
+    const auto environment = input.environments.find(id);
+    const double area = environment == input.environments.end() ? 1.0
+        : static_cast<double>(std::max<size_t>(1, environment->second.area));
+    total += area;
+    claims += area * state::reconquestStrength(province, recipient, year);
+  }
+  return total > 0.0 ? claims / total : 0.0;
+}
+
+double concessionCost(double geographicCost, double factor, double reconquest) {
   // Resistance should distinguish concessions without making ordinary border
   // shifts unaffordable under a one-unit campaign budget. Preserve discounts
   // for compact and weakly attached territory, but bound the extra resistance.
-  return geographicCost * std::min(1.0, factor) +
-      std::min(0.25, 0.25 * std::max(0.0, factor - 1.0));
+  return (geographicCost * std::min(1.0, factor) +
+      std::min(0.25, 0.25 * std::max(0.0, factor - 1.0))) /
+      (1.0 + std::clamp(reconquest, 0.0, 1.0));
 }
 
 double concessionFactor(std::span<const ProvinceId> provinces, PolityId recipient,
