@@ -17,17 +17,16 @@ std::string generateTag(const std::string name,
       tag += Fwg::Utils::Random::selectRandom(letters)[0];
     // if we have a retry, simply replace one of the letters with a random one
     if (retries > 0)
-      tag[RandNum::getRandom(0, 2)] = Fwg::Utils::Random::selectRandom(letters)[0];
-  } while (disallowedTokens.find(tag) !=
-               disallowedTokens.end() &&
+      tag[RandNum::getRandom(0, 2)] =
+          Fwg::Utils::Random::selectRandom(letters)[0];
+  } while (disallowedTokens.find(tag) != disallowedTokens.end() &&
            retries++ < 10);
   if (retries >= 10) {
     do {
       // add a random letter to the tag
       tag.resize(3);
       tag[2] = Fwg::Utils::Random::selectRandom(letters)[0];
-    } while (disallowedTokens.find(tag) !=
-                 disallowedTokens.end() &&
+    } while (disallowedTokens.find(tag) != disallowedTokens.end() &&
              retries++ < 20);
   }
   if (tag.size() != 3) {
@@ -44,6 +43,4 @@ std::string generateTag(const std::string name,
   return tag;
 }
 
-
-
-} // namespace Arda
+} // namespace Arda::Names

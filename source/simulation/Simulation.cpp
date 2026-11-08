@@ -22,8 +22,8 @@ Result HistorySimulation::runSimulation(const Input &input) {
   if (!setup::prepareInput(configuration, input, provinceRegions,
                            provinceNeighbours, run))
     return std::move(run.result);
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: prepare input total = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: prepare input total = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - inputStart)
           .count(),
@@ -32,8 +32,7 @@ Result HistorySimulation::runSimulation(const Input &input) {
   const auto worldStart = std::chrono::steady_clock::now();
   setup::initializeWorld(configuration, run);
   Fwg::Utils::Logging::logLineLevel(
-      1,
-      "History setup timing: initialize world total = ",
+      1, "History setup timing: initialize world total = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - worldStart)
           .count(),

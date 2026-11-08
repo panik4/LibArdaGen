@@ -7,21 +7,22 @@ void detectMarshes(Fwg::Terrain::TerrainData &terrainData,
                    const Fwg::Cfg &config) {
   const auto &heightMap = terrainData.detailedHeightMap;
   std::vector<float> marshMap(terrainData.landFormIds.size(), 0.0f);
-  //for (size_t i = 0; i < terrainData.landFormIds.size(); i++) {
-  //  const auto &landForm = terrainData.landFormIds[i];
-  //  const auto &climateType =
-  //      climateData.climates[i].getChances(0).second; // get dominant climate
-  //  const auto &climate = climateData.climateClassDefinitions.at((int)climateType);
-  //  // add altitude factor
-  //  if (landForm.altitude > 0.0f && landForm.altitude < 0.1f &&
-  //      landForm.inclination < 0.05f) {
-  //    // add climate factor
-  //    marshMap[i] += climate.referenceHumidity * 0.5f;
-  //    // add inclination factor
-  //    marshMap[i] += (1.0f - landForm.inclination) * 0.5f;
-  //  }
-  //}
-  // debug visualize marsh map
+  // for (size_t i = 0; i < terrainData.landFormIds.size(); i++) {
+  //   const auto &landForm = terrainData.landFormIds[i];
+  //   const auto &climateType =
+  //       climateData.climates[i].getChances(0).second; // get dominant climate
+  //   const auto &climate =
+  //   climateData.climateClassDefinitions.at((int)climateType);
+  //   // add altitude factor
+  //   if (landForm.altitude > 0.0f && landForm.altitude < 0.1f &&
+  //       landForm.inclination < 0.05f) {
+  //     // add climate factor
+  //     marshMap[i] += climate.referenceHumidity * 0.5f;
+  //     // add inclination factor
+  //     marshMap[i] += (1.0f - landForm.inclination) * 0.5f;
+  //   }
+  // }
+  //  debug visualize marsh map
   if (config.debugLevel > -1) {
     Fwg::Gfx::Image marshImage(config.width, config.height, 24);
     for (size_t i = 0; i < marshMap.size(); i++) {
@@ -46,7 +47,8 @@ detectWastelands(Fwg::Terrain::TerrainData &terrainData,
   //   const auto &landForm = terrainData.landFormIds[i];
   //   const auto &climateType =
   //       climateData.climates[i].getChances(0).second; // get dominant climate
-  //   const auto &climate = climateData.climateClassDefinitions.at((int)climateType);
+  //   const auto &climate =
+  //   climateData.climateClassDefinitions.at((int)climateType);
   //   // add altitude factor
   //   if (landForm.altitude > 0.2) {
   //     wastelandMap[i] += (landForm.altitude - 0.2) * 0.33f;
@@ -97,7 +99,8 @@ detectWastelands(Fwg::Terrain::TerrainData &terrainData,
     float avgRegionHabitability =
         totalRegionHabitability /
         static_cast<float>(region->getNonOwningPixelView().size());
-    if (avgRegionHabitability < config.areaConfig.segments.lowDensityHabitatThreshold) {
+    if (avgRegionHabitability <
+        config.areaConfig.segments.lowDensityHabitatThreshold) {
       region->topographyTypes.insert(
           Arda::Civilization::TopographyType::WASTELAND);
       std::cout << "Region " << region->name
@@ -108,12 +111,13 @@ detectWastelands(Fwg::Terrain::TerrainData &terrainData,
   return wastelandMap;
 }
 
-void loadNaturalFeatures(
-    Fwg::Cfg &config, const Fwg::Gfx::Image &inputFeatures,
-    Arda::Civilization::CivilizationLayer &civLayer) {
+void loadNaturalFeatures(Fwg::Cfg &config, const Fwg::Gfx::Image &inputFeatures,
+                         Arda::Civilization::CivilizationLayer &civLayer) {
   std::map<Fwg::Gfx::Colour, Arda::Civilization::TopographyType> colourMap = {
-      {config.topographyOverlayColours.at("marsh"), Arda::Civilization::TopographyType::MARSH},
-      {config.topographyOverlayColours.at("wasteland"), Arda::Civilization::TopographyType::WASTELAND}};
+      {config.topographyOverlayColours.at("marsh"),
+       Arda::Civilization::TopographyType::MARSH},
+      {config.topographyOverlayColours.at("wasteland"),
+       Arda::Civilization::TopographyType::WASTELAND}};
   if (inputFeatures.size() == config.processingArea) {
     for (int i = 0; i < inputFeatures.size(); i++) {
       const auto &colour = inputFeatures[i];

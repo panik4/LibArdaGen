@@ -8,15 +8,17 @@ namespace Arda {
 struct Cluster : Fwg::Areas::Area {
   std::vector<std::shared_ptr<ArdaRegion>> regions;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar & boost::serialization::base_object<Fwg::Areas::Area>(*this);
+    ar &boost::serialization::base_object<Fwg::Areas::Area>(*this);
     ar & regions;
   }
 };
 struct MonthlyWeather {
- double deviation = 0, temperatureCelsius = 0, moisture = 0;
- template<class Archive> void serialize(Archive &ar, const unsigned int) { ar & deviation & temperatureCelsius & moisture; }
+  double deviation = 0, temperatureCelsius = 0, moisture = 0;
+  template <class Archive> void serialize(Archive &ar, const unsigned int) {
+    ar & deviation & temperatureCelsius & moisture;
+  }
 };
 class SuperRegion : public Fwg::Areas::Area {
 
@@ -40,10 +42,9 @@ public:
   getClusters(const std::vector<std::shared_ptr<ArdaRegion>> &regions);
 
   // serialisation
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/);
 };
 } // namespace Arda
 
 BOOST_CLASS_EXPORT_KEY(Arda::SuperRegion)
-

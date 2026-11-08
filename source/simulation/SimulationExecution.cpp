@@ -5,9 +5,9 @@
 #include "simulation/SimulationDevelopment.h"
 #include "simulation/SimulationDiplomacy.h"
 #include "simulation/SimulationPolity.h"
+#include "simulation/SimulationTerritory.h"
 #include "simulation/SimulationValidation.h"
 #include "simulation/SimulationWarfare.h"
-#include "simulation/SimulationTerritory.h"
 
 #include "utils/Cfg.h"
 #include <algorithm>
@@ -53,12 +53,13 @@ void simulateYears(const Configuration &configuration,
   territory::enforce(configuration.startYear, configuration, run.normalized,
                      run.state, run.append, run.nextPolity);
   if (initialPolities != run.nextPolity)
-    development::updatePolityStrengths(configuration.startYear, run.state, run.append, true);
+    development::updatePolityStrengths(configuration.startYear, run.state,
+                                       run.append, true);
   const auto snapshotStart = std::chrono::steady_clock::now();
   polity::captureTimelineSnapshot(configuration.startYear, run.normalized,
                                   run.state, run.result.polityTimeline);
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: initial timeline snapshot = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: initial timeline snapshot = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - snapshotStart)
           .count(),

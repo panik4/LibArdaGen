@@ -30,9 +30,9 @@ public:
   Type type;
   std::vector<std::string> traits;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &name &surname &portraitPath &gender &ideology &type &traits;
+    ar & name & surname & portraitPath & gender & ideology & type & traits;
   }
 };
 } // namespace Arda

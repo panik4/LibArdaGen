@@ -153,8 +153,8 @@ void initializeWorld(const Configuration &configuration,
                                  superRegion.neighbours.end());
   }
 
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: superregion initialization = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: superregion initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - superRegionStart)
           .count(),
@@ -166,13 +166,13 @@ void initializeWorld(const Configuration &configuration,
     provinceIds.push_back(provinceId);
   std::vector<ProvinceId> shuffledProvinceIds = provinceIds;
   for (size_t index = shuffledProvinceIds.size(); index > 1; --index) {
-    const auto swapIndex =
-        static_cast<size_t>(RandNum::getRandom<int>(static_cast<int>(index) - 1));
+    const auto swapIndex = static_cast<size_t>(
+        RandNum::getRandom<int>(static_cast<int>(index) - 1));
     std::swap(shuffledProvinceIds[index - 1], shuffledProvinceIds[swapIndex]);
   }
   const auto seedCount = std::min<size_t>(1000, shuffledProvinceIds.size());
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup: assigning initial territory (provinces=",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup: assigning initial territory (provinces=",
       provinceIds.size(), ", seeds=", seedCount, ")");
   std::map<ProvinceId, PolityId> provinceOwners;
   std::vector<std::vector<ProvinceId>> polityProvinces(seedCount);
@@ -203,8 +203,8 @@ void initializeWorld(const Configuration &configuration,
         frontier.add(index, 1);
     }
     while (!unassigned.empty() && frontier.size() > 0) {
-      const auto source = provinceIds[frontier.select(
-          static_cast<size_t>(RandNum::getRandom<int>(static_cast<int>(frontier.size()) - 1)))];
+      const auto source = provinceIds[frontier.select(static_cast<size_t>(
+          RandNum::getRandom<int>(static_cast<int>(frontier.size()) - 1)))];
       std::vector<ProvinceId> candidates;
       const auto owner = provinceOwners.at(source);
       for (const auto neighbourId : run.normalized.neighbours.at(source))
@@ -234,8 +234,8 @@ void initializeWorld(const Configuration &configuration,
   }
   run.nextPolity = static_cast<PolityId>(polityProvinces.size());
 
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: initial territory allocation = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: initial territory allocation = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - territoryStart)
           .count(),
@@ -282,8 +282,8 @@ void initializeWorld(const Configuration &configuration,
     createPolity.lastTraitEra = PoliticalEra::AncientClassical;
     run.append(std::move(createPolity));
   }
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: polity initialization = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: polity initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - polityStart)
           .count(),
@@ -341,8 +341,8 @@ void initializeWorld(const Configuration &configuration,
                 NoPolity, NoPolity, -1, NoReligion, environmentalCapacity, 0.0,
                 "initial carrying capacity"});
   }
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: province initialization = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: province initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - provinceStart)
           .count(),
@@ -353,8 +353,8 @@ void initializeWorld(const Configuration &configuration,
                 regionId, NoPolity, NoPolity, -1, NoReligion,
                 static_cast<double>(static_cast<int>(RegionalPhase::Neutral)),
                 0.0, "initial regional phase"});
-  Fwg::Utils::Logging::logLineLevel(1,
-      "History setup timing: regional phase initialization = ",
+  Fwg::Utils::Logging::logLineLevel(
+      1, "History setup timing: regional phase initialization = ",
       std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now() - regionalPhaseStart)
           .count(),

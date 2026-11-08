@@ -1,6 +1,6 @@
 #pragma once
-#include "utils/SerialisationFwd.h"
 #include "entities/Colour.h"
+#include "utils/SerialisationFwd.h"
 #include <string>
 namespace Arda {
 class Religion {

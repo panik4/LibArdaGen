@@ -167,7 +167,8 @@ CenterFixRemovalResult attemptIterativeCenterFixRemoval(
     problematicSuperRegion->ardaRegions.erase(it);
     recalculateSuperRegionPixels(problematicSuperRegion, ardaRegions, config);
     if (problematicSuperRegion->areaType == Fwg::Areas::AreaType::Sea &&
-        !Fwg::Areas::isAreaContiguous(problematicSuperRegion->pixels, config.width)) {
+        !Fwg::Areas::isAreaContiguous(problematicSuperRegion->pixels,
+                                      config.width)) {
       problematicSuperRegion->ardaRegions.push_back(candidateRegion);
       recalculateSuperRegionPixels(problematicSuperRegion, ardaRegions, config);
       continue;
@@ -228,7 +229,8 @@ void reassignRemovedCenterFixRegions(
 
       if (neighbourRegion->superRegionID < 0)
         continue;
-      auto candidateSuperRegion = superRegions.at(neighbourRegion->superRegionID);
+      auto candidateSuperRegion =
+          superRegions.at(neighbourRegion->superRegionID);
       if (candidateSuperRegion->areaType != problematicSuperRegion->areaType) {
         continue;
       }
@@ -328,8 +330,8 @@ std::map<int, Fwg::Areas::AreaType> classifyStrategicRegionAreas(
   std::map<int, AreaType> types;
   for (const auto &region : regions) {
     const auto subtype = region->areaSubType;
-    const bool island = subtype == AreaSubType::Island ||
-                        subtype == AreaSubType::CoastalIsland;
+    const bool island =
+        subtype == AreaSubType::Island || subtype == AreaSubType::CoastalIsland;
     const bool water = island || subtype == AreaSubType::Ocean ||
                        subtype == AreaSubType::OceanCoastal ||
                        subtype == AreaSubType::OceanIslandCoastal ||
@@ -343,7 +345,8 @@ std::map<int, Fwg::Areas::AreaType> classifyStrategicRegionAreas(
       for (const auto &province : region->provinces)
         if (province->isLand() && province->landMassID >= 0)
           overlap[province->landMassID] += province->size();
-      auto dominant = std::max_element(overlap.begin(), overlap.end(),
+      auto dominant = std::max_element(
+          overlap.begin(), overlap.end(),
           [](const auto &a, const auto &b) { return a.second < b.second; });
       if (dominant != overlap.end() &&
           landmassAreas.at(dominant->first) >= targetLandArea)
@@ -403,13 +406,22 @@ void generateSuperRegionVoronoi(
         "Error: Land and water share do not add up to 1.0");
   }
   // calculate the amount of strategic regions we want to have
-  int landSuperRegions = landAreaPixels.empty() ? 0 : std::max(1,
-      static_cast<int>(landShare * landStrategicRegionDensity * superRegionFactor));
-  int waterSuperRegions = waterAreaPixels.empty() ? 0 : std::max(1,
-      static_cast<int>(waterShare * 110.0 * 3.0 * superRegionFactor));
+  int landSuperRegions =
+      landAreaPixels.empty()
+          ? 0
+          : std::max(1,
+                     static_cast<int>(landShare * landStrategicRegionDensity *
+                                      superRegionFactor));
+  int waterSuperRegions =
+      waterAreaPixels.empty()
+          ? 0
+          : std::max(1, static_cast<int>(waterShare * 110.0 * 3.0 *
+                                         superRegionFactor));
 
-  landSuperRegions = std::min(landSuperRegions, static_cast<int>(landAreaPixels.size()));
-  waterSuperRegions = std::min(waterSuperRegions, static_cast<int>(waterAreaPixels.size()));
+  landSuperRegions =
+      std::min(landSuperRegions, static_cast<int>(landAreaPixels.size()));
+  waterSuperRegions =
+      std::min(waterSuperRegions, static_cast<int>(waterAreaPixels.size()));
   int landMinDist = Fwg::Utils::Random::computePoissonMinDistFromArea(
       landAreaPixels.size(), landSuperRegions, config.width, 8.0);
   int waterMinDist = Fwg::Utils::Random::computePoissonMinDistFromArea(
@@ -603,7 +615,8 @@ void assignStrategicRegionsFromClusters(
     int maxOverlap = 0;
     int bestVoronoiID = -1;
     for (const auto &voronoi : voronoiOverlap) {
-      if (voronoi.second > maxOverlap || (voronoi.second == maxOverlap && voronoi.first < bestVoronoiID)) {
+      if (voronoi.second > maxOverlap ||
+          (voronoi.second == maxOverlap && voronoi.first < bestVoronoiID)) {
         maxOverlap = voronoi.second;
         bestVoronoiID = voronoi.first;
       }
@@ -771,7 +784,8 @@ void reassignOrphanedRegions(
         if (candidate->areaType != regionAreaTypeMap.at(region->ID))
           continue;
         auto pixels = candidate->pixels;
-        pixels.insert(pixels.end(), region->pixels.begin(), region->pixels.end());
+        pixels.insert(pixels.end(), region->pixels.begin(),
+                      region->pixels.end());
         if (candidate->areaType == Fwg::Areas::AreaType::Sea &&
             !Fwg::Areas::isAreaContiguous(pixels, config.width))
           continue;
@@ -797,7 +811,8 @@ void reassignOrphanedRegions(
   }
 }
 
-// Seed compatible connected groups for orphan components without an assigned neighbour.
+// Seed compatible connected groups for orphan components without an assigned
+// neighbour.
 void ensureAllRegionsAssigned(
     const std::function<std::shared_ptr<SuperRegion>()> &factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
@@ -859,8 +874,10 @@ void updateCenterOutsideFlags(
     std::vector<std::shared_ptr<SuperRegion>> &superRegions) {
   for (auto &superRegion : superRegions) {
     superRegion->position.calcWeightedCenter(superRegion->pixels,
-        Fwg::Cfg::Values().width, Fwg::Cfg::Values().height);
-    superRegion->centerOutsidePixels = !superRegion->position.centerPresent(superRegion->pixels);
+                                             Fwg::Cfg::Values().width,
+                                             Fwg::Cfg::Values().height);
+    superRegion->centerOutsidePixels =
+        !superRegion->position.centerPresent(superRegion->pixels);
     superRegion->name = std::to_string(superRegion->ID + 1);
   }
 }
@@ -1029,7 +1046,8 @@ bool validateFinalSuperRegions(
     group->centerOutsidePixels = !group->position.centerPresent(group->pixels);
     if (group->centerOutsidePixels)
       Fwg::Utils::Logging::logLine("Warning: Strategic region ", group->ID + 1,
-          " centroid is outside its owned pixels; HOI4 export may crash in game");
+                                   " centroid is outside its owned pixels; "
+                                   "HOI4 export may crash in game");
   }
   if (assigned.size() != ardaRegions.size())
     return false;
@@ -1110,7 +1128,8 @@ bool refreshStrategicRegions(
     if (!region || !assigned.contains(region->ID))
       return false;
     for (const auto &neighbour : region->neighbours)
-      if (!neighbour || neighbour->ID < 0 || neighbour->ID >= ardaRegions.size())
+      if (!neighbour || neighbour->ID < 0 ||
+          neighbour->ID >= ardaRegions.size())
         return false;
   }
   initialiseStrategicRegions(superRegions, ardaRegions);
@@ -1163,7 +1182,8 @@ void postProcessStrategicRegions(
   auto assignedToIDs = buildRegionAssignmentMap(superRegions);
   reassignOrphanedRegions(superRegions, ardaRegions, regionAreaTypeMap,
                           regionsToBeReassigned, assignedToIDs);
-  ensureAllRegionsAssigned(factory, superRegions, ardaRegions, regionAreaTypeMap, assignedToIDs);
+  ensureAllRegionsAssigned(factory, superRegions, ardaRegions,
+                           regionAreaTypeMap, assignedToIDs);
   initialiseStrategicRegions(superRegions, ardaRegions);
 
   cleanupAndRenumberSuperRegions(superRegions);

@@ -26,10 +26,9 @@ public:
   ~ArdaContinent();
 
   // serialisation
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/);
 };
 } // namespace Arda
 
 BOOST_CLASS_EXPORT_KEY(Arda::ArdaContinent)
-

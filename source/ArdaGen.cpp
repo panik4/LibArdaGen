@@ -83,8 +83,8 @@ bool ArdaGen::saveCultureGroupState(const std::string &path) const {
     return false;
 
   output << "ARDA_CULTURE_GROUPS\t1\n";
-  for (std::size_t groupIndex = 0; groupIndex < ardaData.civData.cultureGroups.size();
-       ++groupIndex) {
+  for (std::size_t groupIndex = 0;
+       groupIndex < ardaData.civData.cultureGroups.size(); ++groupIndex) {
     const auto &group = ardaData.civData.cultureGroups[groupIndex];
     if (!group)
       continue;
@@ -193,10 +193,10 @@ bool ArdaGen::loadCultureGroupState(const std::string &path) {
         return false;
     }
     std::vector<std::string> datasets = state.datasets;
-    auto languageGroup = std::make_shared<LanguageGroup>(
-        sidecarLanguageGenerator.generateLanguageGroup(
-            ardaData.civData.cultureGroups[state.groupIndex]->getCultures().size(),
-            datasets, Fwg::Cfg::Values().mapSeed));
+    auto languageGroup = std::make_shared<
+        LanguageGroup>(sidecarLanguageGenerator.generateLanguageGroup(
+        ardaData.civData.cultureGroups[state.groupIndex]->getCultures().size(),
+        datasets, Fwg::Cfg::Values().mapSeed));
     if (languageGroup->name.empty())
       return false;
     languageGroups[state.groupIndex] = std::move(languageGroup);
@@ -450,7 +450,8 @@ bool ArdaGen::deriveDevelopment(Fwg::Cfg &config) {
 bool ArdaGen::loadPopulation(Fwg::Cfg &config,
                              const Fwg::Gfx::Image &inputPop) {
   if (inputPop.width() != config.width || inputPop.height() != config.height ||
-      inputPop.size() != config.processingArea) return false;
+      inputPop.size() != config.processingArea)
+    return false;
   ardaConfig.calculateTargetWorldPopulation();
   ardaData.civData.worldPopulationFactorSum = Civilization::loadPopulation(
       inputPop, ardaData.areaData.provinces, ardaData.areaData.regions,
@@ -481,22 +482,29 @@ bool ArdaGen::derivePopulation(Fwg::Cfg &config) {
   return true;
 }
 
-void ArdaGen::setRegionPopulation(const std::shared_ptr<ArdaRegion> &region, double population) {
-  if (!region || !std::isfinite(population) || population < 0 || region->ardaProvinces.empty())
+void ArdaGen::setRegionPopulation(const std::shared_ptr<ArdaRegion> &region,
+                                  double population) {
+  if (!region || !std::isfinite(population) || population < 0 ||
+      region->ardaProvinces.empty())
     throw std::invalid_argument("Invalid region population");
   double previous = 0;
-  for (const auto &province : region->ardaProvinces) previous += province->population;
   for (const auto &province : region->ardaProvinces)
-    province->population = previous > 0 ? population * province->population / previous
-                                       : population / region->ardaProvinces.size();
+    previous += province->population;
+  for (const auto &province : region->ardaProvinces)
+    province->population = previous > 0
+                               ? population * province->population / previous
+                               : population / region->ardaProvinces.size();
   region->totalPopulation = population;
   double total = 0;
-  for (const auto &r : ardaData.areaData.regions) total += r->totalPopulation;
+  for (const auto &r : ardaData.areaData.regions)
+    total += r->totalPopulation;
   for (const auto &province : ardaData.areaData.provinces)
-    province->worldPopulationShare = total > 0 ? province->population / total : 0;
+    province->worldPopulationShare =
+        total > 0 ? province->population / total : 0;
   for (const auto &continent : ardaData.areaData.continents) {
     double populationSum = 0;
-    for (const auto &r : continent->ardaRegions) populationSum += r->totalPopulation;
+    for (const auto &r : continent->ardaRegions)
+      populationSum += r->totalPopulation;
     continent->worldPopulationShare = total > 0 ? populationSum / total : 0;
   }
   genEconomyData();
@@ -529,8 +537,8 @@ bool ArdaGen::loadCultures(const Fwg::Gfx::Image &inputImage) {
     return false;
   }
   if (!Arda::Civilization::loadCulturesFromImage(
-          ardaData.civData, ardaData.areaData.provinces, ardaData.areaData.regions,
-          inputImage))
+          ardaData.civData, ardaData.areaData.provinces,
+          ardaData.areaData.regions, inputImage))
     return false;
 
   Arda::Gfx::displayCultureGroups(ardaData.areaData.provinces);
@@ -554,13 +562,15 @@ void ArdaGen::deriveCultureData() {
 
 void ArdaGen::resetSimulationDerivedData() {
   for (auto &[tag, country] : ardaData.countries) {
-    if (!country) continue;
+    if (!country)
+      continue;
     country->neighbourCountries.clear();
     country->ownedRegions.clear();
     country->ownedProvinces.clear();
   }
   for (auto &region : ardaData.areaData.regions) {
-    if (!region) continue;
+    if (!region)
+      continue;
     region->owner.reset();
     region->cores.clear();
     region->claims.clear();
@@ -568,7 +578,8 @@ void ArdaGen::resetSimulationDerivedData() {
     region->resources.clear();
   }
   for (auto &province : ardaData.areaData.provinces)
-    if (province) province->owner.clear();
+    if (province)
+      province->owner.clear();
   ardaData.countries.clear();
   ardaData.countriesByRank.clear();
   ardaData.countryImportanceScores.clear();
@@ -613,17 +624,17 @@ void ArdaGen::genCivilisationData() {
 
   Arda::Civilization::generateFullCivilisationData(
       ardaData.simulationExport, ardaData.areaData.regions,
-      ardaData.areaData.provinces, ardaData.civData, ardaData.areaData.continents,
-      ardaData.areaData.superRegions, ardaConfig.targetWorldPopulation,
-      ardaConfig.targetWorldGdp);
+      ardaData.areaData.provinces, ardaData.civData,
+      ardaData.areaData.continents, ardaData.areaData.superRegions,
+      ardaConfig.targetWorldPopulation, ardaConfig.targetWorldGdp);
   genLocations();
   gatherStatistics();
 }
 
 void ArdaGen::refreshCountryTerritories() {
-  Countries::refreshTerritoryData(ardaData.countries, areaData.regions,
-      ardaData.areaData.regions, ardaData.areaData.provinces,
-      areaGenerationContext(Fwg::Cfg::Values()));
+  Countries::refreshTerritoryData(
+      ardaData.countries, areaData.regions, ardaData.areaData.regions,
+      ardaData.areaData.provinces, areaGenerationContext(Fwg::Cfg::Values()));
 }
 void ArdaGen::generateCountries(
     std::function<std::shared_ptr<Country>()> factory) {
@@ -654,8 +665,9 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
   // generate country data
   if (factory != nullptr) {
     Arda::Countries::loadCountriesFromText(
-        ardaConfig.generationAge, factory, ardaData.areaData.regions, ardaData.countries,
-        ardaData.civData, ardaData.nData, Fwg::Parsing::readFile(path));
+        ardaConfig.generationAge, factory, ardaData.areaData.regions,
+        ardaData.countries, ardaData.civData, ardaData.nData,
+        Fwg::Parsing::readFile(path));
   }
   refreshCountryTerritories();
   mapCountries();
@@ -666,9 +678,9 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
                             const Fwg::Gfx::Image &inputImage) {
   // generate country data
   if (factory != nullptr) {
-    Arda::Countries::loadCountries(ardaConfig.generationAge, factory,
-                                   ardaData.areaData.regions, ardaData.countries,
-                                   ardaData.civData, ardaData.nData, inputImage);
+    Arda::Countries::loadCountries(
+        ardaConfig.generationAge, factory, ardaData.areaData.regions,
+        ardaData.countries, ardaData.civData, ardaData.nData, inputImage);
   }
   refreshCountryTerritories();
   mapCountries();
@@ -727,7 +739,8 @@ bool ArdaGen::generateStrategicRegions(
   resetGeneratedLanguageWords(ardaData.civData);
   Civilization::nameSuperRegions(ardaData.areaData.superRegions,
                                  ardaData.areaData.regions);
-  for (auto &region : ardaData.areaData.superRegions) region->refreshWeather();
+  for (auto &region : ardaData.areaData.superRegions)
+    region->refreshWeather();
   return true;
 }
 
@@ -744,7 +757,8 @@ bool ArdaGen::loadStrategicRegions(
   resetGeneratedLanguageWords(ardaData.civData);
   Civilization::nameSuperRegions(ardaData.areaData.superRegions,
                                  ardaData.areaData.regions);
-  for (auto &region : ardaData.areaData.superRegions) region->refreshWeather();
+  for (auto &region : ardaData.areaData.superRegions)
+    region->refreshWeather();
   return true;
 }
 
@@ -764,7 +778,8 @@ Image ArdaGen::visualiseCountries(Fwg::Gfx::Image &countryBmp,
   auto &config = Fwg::Cfg::Values();
   const auto stateBorderColour = Fwg::Gfx::Colour(0, 0, 0);
   if (!countryBmp.initialised() || countryBmp.size() != config.processingArea ||
-      countryBmp.width() != config.width || countryBmp.height() != config.height) {
+      countryBmp.width() != config.width ||
+      countryBmp.height() != config.height) {
     countryBmp = Image(config.width, config.height, 24);
   }
   if (ID > -1) {
@@ -847,17 +862,21 @@ void ArdaGen::totalResourceVal(const std::vector<float> &resPrev,
     for (const auto &prov : reg->provinces) {
       for (const auto pix : prov->getNonOwningPixelView()) {
         if (pix < 0 || pix >= resPrev.size())
-          throw std::invalid_argument("Resource layer dimensions do not match geography" );
+          throw std::invalid_argument(
+              "Resource layer dimensions do not match geography");
         resShare += resPrev[pix];
       }
     }
     // basically fictive value from given input of how often this resource
     // appears
-    auto stateRes = totalRes > 0 ? baseResourceAmount * (resShare / totalRes) : 0.0;
+    auto stateRes =
+        totalRes > 0 ? baseResourceAmount * (resShare / totalRes) : 0.0;
     // round to whole number
     stateRes = std::round(stateRes);
     reg->resources.insert_or_assign(resourceConfig.name,
-        Arda::Utils::Resource{resourceConfig.name, resourceConfig.capped, stateRes});
+                                    Arda::Utils::Resource{resourceConfig.name,
+                                                          resourceConfig.capped,
+                                                          stateRes});
   }
 }
 

@@ -21,7 +21,7 @@ public:
   CultureGroup(const std::string &name, const Fwg::Gfx::Colour &colour)
       : name(name), colour(colour) {}
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
     ar & cultures & colour & languageGroup & center & visualType & name;
   }

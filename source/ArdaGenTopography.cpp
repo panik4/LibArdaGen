@@ -7,19 +7,19 @@
 #include "utils/Logging.h"
 namespace Logging = Fwg::Utils::Logging;
 namespace Arda {
-void ArdaGen::mapTerrain() {
-}
+void ArdaGen::mapTerrain() {}
 
 void ArdaGen::refreshTerrain() {
   economyDataChanged();
   Civilization::updateTopographyClassifications(ardaData.civLayer,
-                                               ardaData.areaData.regions);
+                                                ardaData.areaData.regions);
   mapTerrain();
 }
 
 void ArdaGen::genNaturalFeatures() {
   Fwg::Utils::Randomisation::resetRandomisation();
-  // Reset only the supported non-location features. Settlements are independent.
+  // Reset only the supported non-location features. Settlements are
+  // independent.
   ardaData.civLayer.clear(Civilization::TopographyType::MARSH);
   ardaData.civLayer.clear(Civilization::TopographyType::WASTELAND);
   // detect marshes
@@ -32,7 +32,8 @@ void ArdaGen::genNaturalFeatures() {
 
 bool ArdaGen::loadNaturalFeatures(Fwg::Cfg &config,
                                   const Fwg::Gfx::Image &inputFeatures) {
-  if (!config.validateResolution(inputFeatures.width(), inputFeatures.height()) ||
+  if (!config.validateResolution(inputFeatures.width(),
+                                 inputFeatures.height()) ||
       inputFeatures.width() != config.width ||
       inputFeatures.height() != config.height ||
       inputFeatures.size() != config.processingArea) {

@@ -17,37 +17,45 @@ void applyPayload(State &state, const EventHeader &header,
   const auto existing = state.subjects.find(event.subject);
   const auto established = existing != state.subjects.end() &&
                                    existing->second.overlord == event.overlord
-                               ? existing->second.establishedYear : header.year;
+                               ? existing->second.establishedYear
+                               : header.year;
   state.subjects[event.subject] = {event.overlord, event.kind,
-                                   std::clamp(event.loyalty, 0.0, 1.0), established};
+                                   std::clamp(event.loyalty, 0.0, 1.0),
+                                   established};
 }
 void applyPayload(State &state, const EventHeader &header,
                   const EventPayload<EventType::SetAlliance> &event,
                   std::string_view) {
-  const std::pair<PolityId, PolityId> key = std::minmax(event.left, event.right);
+  const std::pair<PolityId, PolityId> key =
+      std::minmax(event.left, event.right);
   if (event.commitment < 0.0) {
     state.alliances.erase(key);
     return;
   }
   const auto existing = state.alliances.find(key);
   const auto established = existing == state.alliances.end()
-                               ? header.year : existing->second.establishedYear;
+                               ? header.year
+                               : existing->second.establishedYear;
   state.alliances[key] = {std::clamp(event.commitment, 0.0, 1.0), established};
 }
-void applyPayload(State &state, const EventHeader &,
-                  const EventPayload<EventType::AssimilateProvinceCulture> &event,
-                  std::string_view) {
+void applyPayload(
+    State &state, const EventHeader &,
+    const EventPayload<EventType::AssimilateProvinceCulture> &event,
+    std::string_view) {
   auto *province = state::findProvince(state, event.provinceId);
-  if (!province) return;
+  if (!province)
+    return;
   const auto fraction = std::clamp(event.fraction, 0.0, 1.0);
   double converted = 0.0;
   for (auto &[cultureId, population] : province->culturePopulations) {
-    if (cultureId == event.cultureId) continue;
+    if (cultureId == event.cultureId)
+      continue;
     const auto amount = population * fraction;
     population -= amount;
     converted += amount;
   }
-  if (converted > 0.0) province->culturePopulations[event.cultureId] += converted;
+  if (converted > 0.0)
+    province->culturePopulations[event.cultureId] += converted;
   state::refreshDominantCulture(*province);
 }
 void updatePopulation(State &state, ProvinceId provinceId, double value) {
@@ -98,7 +106,8 @@ void applyProvinceTransfer(State &state, const EventHeader &header,
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
-    ::Arda::Simulation::state::rememberOwnershipChange(*province, event.polityId, header.year, event.warId >= 0);
+    ::Arda::Simulation::state::rememberOwnershipChange(
+        *province, event.polityId, header.year, event.warId >= 0);
     province->owner = event.polityId;
     province->overseas = event.overseas;
     province->colony = event.colony;
@@ -387,7 +396,8 @@ void applyPayload(State &state, const EventHeader &header,
   if (auto *province =
           ::Arda::Simulation::state::findProvince(state, event.provinceId)) {
     const auto previousOwner = province->owner;
-    ::Arda::Simulation::state::rememberOwnershipChange(*province, event.polityId, header.year, event.warId >= 0);
+    ::Arda::Simulation::state::rememberOwnershipChange(
+        *province, event.polityId, header.year, event.warId >= 0);
     province->owner = event.polityId;
     province->overseas = true;
     province->colony = true;

@@ -47,7 +47,7 @@ struct CivilizationLayer {
 
     template <class Archive>
     void serialize(Archive &ar, const unsigned int /*version*/) {
-      ar &flags;
+      ar & flags;
     }
 
     void set(TopographyType type) {
@@ -163,7 +163,7 @@ struct CivilizationLayer {
 
   template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &tiles &extraData &wastelandChance;
+    ar & tiles & extraData & wastelandChance;
   }
 
   void clear() {

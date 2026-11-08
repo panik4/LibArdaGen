@@ -1,7 +1,7 @@
 #include "countries/CountryGen.h"
+#include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
-#include <stdexcept>
 
 namespace Arda::Countries {
 void refreshTerritoryData(
@@ -20,7 +20,8 @@ void refreshTerritoryData(
   for (size_t i = 0; i < regions.size(); ++i) {
     const auto &region = regions[i];
     if (!region || region->ID != i || baseRegions[i].get() != region.get())
-      throw std::runtime_error("Territory references replaced or invalid geography");
+      throw std::runtime_error(
+          "Territory references replaced or invalid geography");
     currentRegions.insert(region.get());
   }
   for (const auto &province : provinces) {
@@ -31,24 +32,30 @@ void refreshTerritoryData(
     for (const auto &province : region->ardaProvinces) {
       if (!province || !currentProvinces.contains(province.get()) ||
           !regionProvinces.insert(province.get()).second)
-        throw std::runtime_error("Region references missing or duplicated province");
+        throw std::runtime_error(
+            "Region references missing or duplicated province");
     }
   for (const auto &[key, country] : countries) {
     if (!country || country->tag.empty() ||
         !rekeyed.emplace(country->tag, country).second)
-      throw std::runtime_error("Empty or duplicate country tag in territory refresh");
+      throw std::runtime_error(
+          "Empty or duplicate country tag in territory refresh");
     for (const auto &region : country->ownedRegions) {
       if (!region || !currentRegions.contains(region.get()))
-        throw std::runtime_error("Country territory belongs to replaced geography; recreate country territory");
+        throw std::runtime_error("Country territory belongs to replaced "
+                                 "geography; recreate country territory");
       const auto [existing, inserted] = owners.emplace(region.get(), country);
       if (!inserted)
         throw std::runtime_error("Region " + std::to_string(region->ID) +
-            " claimed more than once by countries " + existing->second->tag + " and " + country->tag);
+                                 " claimed more than once by countries " +
+                                 existing->second->tag + " and " +
+                                 country->tag);
     }
   }
   // All ownership references are validated before committing derived links.
   countries.swap(rekeyed);
-  for (const auto &province : provinces) province->owner.clear();
+  for (const auto &province : provinces)
+    province->owner.clear();
   for (const auto &region : regions) {
     const auto found = owners.find(region.get());
     region->owner = found == owners.end() ? nullptr : found->second;

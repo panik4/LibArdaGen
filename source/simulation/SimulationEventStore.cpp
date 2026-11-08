@@ -34,13 +34,16 @@ size_t EventStore::append(Event &&event) {
   switch (event.type) {
   case EventType::SetSubjectRelation: {
     auto &records = recordsSetSubjectRelation;
-    appendRecord(records, {event.polityId, event.previousPolityId,
-                           static_cast<SubjectKind>(std::clamp(event.parentId, 0, 2)), event.value});
+    appendRecord(records,
+                 {event.polityId, event.previousPolityId,
+                  static_cast<SubjectKind>(std::clamp(event.parentId, 0, 2)),
+                  event.value});
     break;
   }
   case EventType::SetAlliance: {
     auto &records = recordsSetAlliance;
-    appendRecord(records, {event.polityId, event.previousPolityId, event.value});
+    appendRecord(records,
+                 {event.polityId, event.previousPolityId, event.value});
     break;
   }
   case EventType::AssimilateProvinceCulture: {
@@ -249,21 +252,26 @@ size_t EventStore::append(Event &&event) {
   }
   case EventType::PolityUpdate: {
     auto &records = recordsPolityUpdate;
-    appendRecord(
-        records,
-        {std::move(event.polityId), std::move(event.armyTradition),
-         std::move(event.navyTradition), std::move(event.stability),
-         std::move(event.centralization), std::move(event.governmentForm),
-         std::move(event.centralizationAffinity),
-         std::move(event.lastGovernmentTransitionYear),
-         std::move(event.politicalPower),
-         std::move(event.desiredPoliticalPower),
-         std::move(event.politicalTraits), std::move(event.politicalPressures),
-         std::move(event.governmentPopularity), std::move(event.lastTraitEra),
-         std::move(event.militaryInfluence),
-         std::move(event.desiredMilitaryInfluence),
-         std::move(event.partyControl), std::move(event.desiredPartyControl),
-         std::move(event.politicalMovements), std::move(event.readiness)});
+    appendRecord(records, {std::move(event.polityId),
+                           std::move(event.armyTradition),
+                           std::move(event.navyTradition),
+                           std::move(event.stability),
+                           std::move(event.centralization),
+                           std::move(event.governmentForm),
+                           std::move(event.centralizationAffinity),
+                           std::move(event.lastGovernmentTransitionYear),
+                           std::move(event.politicalPower),
+                           std::move(event.desiredPoliticalPower),
+                           std::move(event.politicalTraits),
+                           std::move(event.politicalPressures),
+                           std::move(event.governmentPopularity),
+                           std::move(event.lastTraitEra),
+                           std::move(event.militaryInfluence),
+                           std::move(event.desiredMilitaryInfluence),
+                           std::move(event.partyControl),
+                           std::move(event.desiredPartyControl),
+                           std::move(event.politicalMovements),
+                           std::move(event.readiness)});
     break;
   }
   default:
@@ -273,19 +281,22 @@ size_t EventStore::append(Event &&event) {
 }
 
 namespace {
-void copyPayload(Event &event, const EventPayload<EventType::SetSubjectRelation> &payload) {
+void copyPayload(Event &event,
+                 const EventPayload<EventType::SetSubjectRelation> &payload) {
   event.polityId = payload.subject;
   event.previousPolityId = payload.overlord;
   event.parentId = static_cast<int>(payload.kind);
   event.value = payload.loyalty;
 }
-void copyPayload(Event &event, const EventPayload<EventType::SetAlliance> &payload) {
+void copyPayload(Event &event,
+                 const EventPayload<EventType::SetAlliance> &payload) {
   event.polityId = payload.left;
   event.previousPolityId = payload.right;
   event.value = payload.commitment;
 }
-void copyPayload(Event &event,
-                 const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
+void copyPayload(
+    Event &event,
+    const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
   event.provinceId = payload.provinceId;
   event.cultureId = payload.cultureId;
   event.value = payload.fraction;
@@ -606,8 +617,10 @@ size_t EventStore::bufferBytes() const {
              sizeof(EventPayload<EventType::PolityUpdate>) +
          recordsAssimilateProvinceCulture.capacity() *
              sizeof(EventPayload<EventType::AssimilateProvinceCulture>) +
-         recordsSetSubjectRelation.capacity() * sizeof(EventPayload<EventType::SetSubjectRelation>) +
-         recordsSetAlliance.capacity() * sizeof(EventPayload<EventType::SetAlliance>);
+         recordsSetSubjectRelation.capacity() *
+             sizeof(EventPayload<EventType::SetSubjectRelation>) +
+         recordsSetAlliance.capacity() *
+             sizeof(EventPayload<EventType::SetAlliance>);
 }
 
 size_t EventStore::dynamicBytesEstimate() const {

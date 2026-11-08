@@ -826,8 +826,10 @@ private:
       recordsConsolidateRegion;
   std::vector<EventPayload<EventType::SetCapital>> recordsSetCapital;
   std::vector<EventPayload<EventType::PolityUpdate>> recordsPolityUpdate;
-  std::vector<EventPayload<EventType::AssimilateProvinceCulture>> recordsAssimilateProvinceCulture;
-  std::vector<EventPayload<EventType::SetSubjectRelation>> recordsSetSubjectRelation;
+  std::vector<EventPayload<EventType::AssimilateProvinceCulture>>
+      recordsAssimilateProvinceCulture;
+  std::vector<EventPayload<EventType::SetSubjectRelation>>
+      recordsSetSubjectRelation;
   std::vector<EventPayload<EventType::SetAlliance>> recordsSetAlliance;
 };
 
@@ -999,7 +1001,12 @@ struct PolityTimelineSnapshot {
   double populationDensity = 0.0;
 };
 
-enum class CampaignObjective { TerritorialAcquisition, Subjugation, ColonialExpansion, Independence };
+enum class CampaignObjective {
+  TerritorialAcquisition,
+  Subjugation,
+  ColonialExpansion,
+  Independence
+};
 
 struct WarEvent {
   int id = -1;

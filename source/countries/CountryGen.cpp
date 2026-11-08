@@ -1,6 +1,6 @@
-#include <sstream>
-#include <set>
 #include "countries/CountryGen.h"
+#include <set>
+#include <sstream>
 
 namespace Arda::Countries {
 std::shared_ptr<ArdaRegion>
@@ -87,11 +87,11 @@ void distributeCountries(
     auto culture = country->getPrimaryCulture();
     if (!culture || !culture->language) {
       Fwg::Utils::Logging::logLine("No culture found for country " +
-                                   country->tag +
-                                   ", using fallback name");
+                                   country->tag + ", using fallback name");
       country->name = "Country " + std::to_string(country->ID);
       country->adjective = country->name;
-      country->tag = Arda::Names::generateTag(country->name, nData.disallowedTokens);
+      country->tag =
+          Arda::Names::generateTag(country->name, nData.disallowedTokens);
     } else {
       auto language = culture->language;
       country->name = language->generateGenericCapitalizedWord();
@@ -108,7 +108,7 @@ void distributeCountries(
   Fwg::Utils::Logging::logLine("Distributing Assigning Regions");
 
   if (std::any_of(ardaRegions.begin(), ardaRegions.end(),
-      [](const auto &r) { return r && r->assigned && r->owner; })) {
+                  [](const auto &r) { return r && r->assigned && r->owner; })) {
     for (auto &ardaRegion : ardaRegions) {
       if (!ardaRegion->isSea() && !ardaRegion->assigned &&
           !ardaRegion->isLake() &&
@@ -117,10 +117,12 @@ void distributeCountries(
         std::shared_ptr<ArdaRegion> gR;
         double closest = std::numeric_limits<double>::max();
         for (const auto &candidate : ardaRegions) {
-          if (!candidate->assigned || !candidate->owner || candidate->isSea() || candidate->isLake())
+          if (!candidate->assigned || !candidate->owner || candidate->isSea() ||
+              candidate->isLake())
             continue;
           const double distance = Fwg::Utils::Math::getDistance(
-              ardaRegion->position.weightedCenter, candidate->position.weightedCenter, config.width);
+              ardaRegion->position.weightedCenter,
+              candidate->position.weightedCenter, config.width);
           if (distance < closest) {
             closest = distance;
             gR = candidate;
@@ -218,14 +220,14 @@ void loadCountriesFromText(
         throw std::invalid_argument("Duplicate country tag");
       auto probe = factory();
       probe->importLine(tokens);
-      const auto colour = Fwg::Gfx::Colour(std::stoi(tokens[0]),
-          std::stoi(tokens[1]), std::stoi(tokens[2]));
+      const auto colour = Fwg::Gfx::Colour(
+          std::stoi(tokens[0]), std::stoi(tokens[1]), std::stoi(tokens[2]));
       if (inputCountryMap.contains(colour))
         throw std::invalid_argument("Duplicate country colour");
       inputCountryMap.setValue(colour, tokens);
     } catch (const std::exception &e) {
-      throw std::runtime_error("Country input line " + std::to_string(lineNumber) +
-                               ": " + e.what());
+      throw std::runtime_error("Country input line " +
+                               std::to_string(lineNumber) + ": " + e.what());
     }
   }
 
@@ -236,7 +238,8 @@ void loadCountriesFromText(
 
   for (const auto &[key, country] : countries) {
     counter = std::max(counter, country->ID + 1);
-    if (!inputCountryMap.contains(country->colour) && tags.contains(country->tag))
+    if (!inputCountryMap.contains(country->colour) &&
+        tags.contains(country->tag))
       throw std::runtime_error("Country tag collides with an existing country");
   }
 
@@ -366,7 +369,8 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
     if (!language) {
       country.second->name = "Country " + std::to_string(country.second->ID);
       country.second->adjective = country.second->name;
-      country.second->tag = Arda::Names::generateTag(country.second->name, nData.disallowedTokens);
+      country.second->tag = Arda::Names::generateTag(country.second->name,
+                                                     nData.disallowedTokens);
     }
     // only generate name and tag if this country was not in the input
     // mappings
@@ -435,16 +439,21 @@ void deriveCountries(
   for (const auto &[regionId, region] : regionsById) {
     std::map<int, size_t> areaByPolity;
     for (const auto &province : region->ardaProvinces) {
-      if (!province) continue;
+      if (!province)
+        continue;
       const auto exported = simulationExport.provinces.find(province->ID);
       if (exported == simulationExport.provinces.end() ||
-          !countriesByPolity.contains(exported->second.polityId)) continue;
+          !countriesByPolity.contains(exported->second.polityId))
+        continue;
       areaByPolity[exported->second.polityId] += province->size();
     }
-    if (areaByPolity.empty()) continue;
+    if (areaByPolity.empty())
+      continue;
     auto winner = areaByPolity.begin();
-    for (auto candidate = std::next(winner); candidate != areaByPolity.end(); ++candidate)
-      if (candidate->second > winner->second) winner = candidate;
+    for (auto candidate = std::next(winner); candidate != areaByPolity.end();
+         ++candidate)
+      if (candidate->second > winner->second)
+        winner = candidate;
     const auto &country = countriesByPolity.at(winner->first);
     country->ownedRegions.push_back(region);
     region->owner = country;
@@ -453,7 +462,8 @@ void deriveCountries(
   // Provinces must agree with the resulting whole-region assignment before
   // naming and country-specific calculations run.
   for (const auto &province : ardaProvinces)
-    if (province) province->owner.clear();
+    if (province)
+      province->owner.clear();
   for (const auto &[polityId, country] : countriesByPolity)
     country->evaluateProvinces();
   for (const auto &[polityId, territory] : simulationExport.cores) {

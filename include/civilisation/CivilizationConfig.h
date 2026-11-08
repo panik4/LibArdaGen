@@ -16,11 +16,9 @@ struct CivilizationConfig {
     if (!std::isfinite(minimumDevelopment) ||
         !std::isfinite(maximumDevelopment) ||
         !std::isfinite(developmentInfluence) ||
-        !std::isfinite(wastelandThreshold) ||
-        minimumDevelopment < 0.0 ||
-        maximumDevelopment < minimumDevelopment ||
-        developmentInfluence < 0.0 || wastelandThreshold < 0.0 ||
-        wastelandThreshold > 1.0)
+        !std::isfinite(wastelandThreshold) || minimumDevelopment < 0.0 ||
+        maximumDevelopment < minimumDevelopment || developmentInfluence < 0.0 ||
+        wastelandThreshold < 0.0 || wastelandThreshold > 1.0)
       throw std::invalid_argument("Invalid civilization generation settings");
   }
 

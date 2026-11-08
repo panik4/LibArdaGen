@@ -12,7 +12,6 @@ assessAdministration(Year year, const Configuration &configuration,
                      const detail::NormalizedInput &normalized,
                      const State &state);
 
-
 void updateSuperRegionPhases(Year year, Year nextYear,
                              const Configuration &configuration, State &state,
                              const detail::AppendEvent &append);

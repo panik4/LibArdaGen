@@ -1,10 +1,10 @@
 #pragma once
 #include "FastWorldGenerator.h"
-#include "utils/ArdaUtils.h"
-#include <set>
 #include "io/Textures.h"
 #include "parsing/ArdaParserUtils.h"
+#include "utils/ArdaUtils.h"
 #include "utils/SerialisationFwd.h"
+#include <set>
 
 namespace Arda::Gfx {
 struct FlagInfo {
@@ -61,7 +61,7 @@ public:
          const int inHeight);
   static void loadResources(const std::string &resourcePath);
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
     ar & width & height & image & colours;
   }

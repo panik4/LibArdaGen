@@ -41,11 +41,11 @@ std::optional<PolityId> consolidationOwner(
 
 bool capitalsShareLandMass(PolityId left, PolityId right, const State &state);
 
-void resolveWars(Year nextYear, double centuries,
-                 const Configuration &configuration,
-                 const detail::NormalizedInput &normalized, State &state,
-                 const detail::AppendEvent &append, std::vector<WarEvent> &wars,
-                 int &nextWarId, const EventStore &events,
-                 std::span<const detail::AdministrationAssessment> administration = {});
+void resolveWars(
+    Year nextYear, double centuries, const Configuration &configuration,
+    const detail::NormalizedInput &normalized, State &state,
+    const detail::AppendEvent &append, std::vector<WarEvent> &wars,
+    int &nextWarId, const EventStore &events,
+    std::span<const detail::AdministrationAssessment> administration = {});
 
 } // namespace Arda::Simulation::warfare

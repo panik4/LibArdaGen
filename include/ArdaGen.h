@@ -134,7 +134,8 @@ public:
   bool genPopulation(Fwg::Cfg &config);
   bool derivePopulation(Fwg::Cfg &config);
   void genEconomyData();
-  void setRegionPopulation(const std::shared_ptr<ArdaRegion> &region, double population);
+  void setRegionPopulation(const std::shared_ptr<ArdaRegion> &region,
+                           double population);
   void genCultureData();
   bool loadCultures(const Fwg::Gfx::Image &inputImage);
   bool saveCultureGroupState(const std::string &path) const;

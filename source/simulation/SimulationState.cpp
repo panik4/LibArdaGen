@@ -28,7 +28,8 @@ CultureId State::dominantCultureOf(ProvinceId provinceId) const {
                           province->culturePopulations.end(),
                           [](const auto &left, const auto &right) {
                             return left.second < right.second;
-                          })->first;
+                          })
+      ->first;
 }
 
 namespace state {
@@ -47,28 +48,45 @@ double integrationAt(const ProvinceState &province, Year year) {
                    std::exp(-static_cast<double>(elapsed) / 100.0);
 }
 
-double reconquestStrength(const ProvinceState &province, PolityId owner, Year year) {
-  if (province.owner == owner) return 0.0;
+double reconquestStrength(const ProvinceState &province, PolityId owner,
+                          Year year) {
+  if (province.owner == owner)
+    return 0.0;
   const auto previous = province.formerOwners.find(owner);
-  if (previous == province.formerOwners.end() || previous->second.establishedYears < 25) return 0.0;
+  if (previous == province.formerOwners.end() ||
+      previous->second.establishedYears < 25)
+    return 0.0;
   return std::min(1.0, previous->second.establishedYears / 100.0) *
-      std::clamp(previous->second.integrationAtLoss, 0.0, 1.0) *
-      std::exp(-std::max(0.0, static_cast<double>(year) - previous->second.lostYear) / 200.0);
+         std::clamp(previous->second.integrationAtLoss, 0.0, 1.0) *
+         std::exp(-std::max(0.0, static_cast<double>(year) -
+                                     previous->second.lostYear) /
+                  200.0);
 }
 
-double integrationAfterConquest(const ProvinceState &province, PolityId owner, Year year) {
+double integrationAfterConquest(const ProvinceState &province, PolityId owner,
+                                Year year) {
   const auto previous = province.formerOwners.find(owner);
-  if (previous == province.formerOwners.end() || previous->second.establishedYears < 25) return 0.2;
-  return 0.2 + (std::max(0.2, std::clamp(previous->second.integrationAtLoss, 0.0, 1.0)) - 0.2) *
-      std::exp(-std::max(0.0, static_cast<double>(year) - previous->second.lostYear) / 100.0);
+  if (previous == province.formerOwners.end() ||
+      previous->second.establishedYears < 25)
+    return 0.2;
+  return 0.2 + (std::max(0.2, std::clamp(previous->second.integrationAtLoss,
+                                         0.0, 1.0)) -
+                0.2) *
+                   std::exp(-std::max(0.0, static_cast<double>(year) -
+                                               previous->second.lostYear) /
+                            100.0);
 }
 
-void rememberOwnershipChange(ProvinceState &province, PolityId owner, Year year, bool conquest) {
-  if (province.owner == owner) return;
-  const auto returningIntegration = integrationAfterConquest(province, owner, year);
+void rememberOwnershipChange(ProvinceState &province, PolityId owner, Year year,
+                             bool conquest) {
+  if (province.owner == owner)
+    return;
+  const auto returningIntegration =
+      integrationAfterConquest(province, owner, year);
   if (province.owner != NoPolity) {
     auto &memory = province.formerOwners[province.owner];
-    memory.establishedYears = std::max(memory.establishedYears, std::max(0, year - province.ownershipSince));
+    memory.establishedYears = std::max(
+        memory.establishedYears, std::max(0, year - province.ownershipSince));
     memory.lostYear = year;
     memory.integrationAtLoss = integrationAt(province, year);
   }

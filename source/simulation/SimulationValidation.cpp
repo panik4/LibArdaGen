@@ -1,8 +1,8 @@
 #include "simulation/SimulationValidation.h"
 
 #include "simulation/SimulationState.h"
-#include "simulation/SimulationWarfare.h"
 #include "simulation/SimulationTerritory.h"
+#include "simulation/SimulationWarfare.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +20,16 @@ validateState(const State &state, const Configuration &configuration,
   std::map<PolityId, size_t> territorySizes;
   const auto territories = state::territoriesByPolity(state);
   const auto range = warfare::maritimeRangeForYear(year, configuration);
-  if (input) for (PolityId owner = 0; owner < static_cast<PolityId>(territories.size()); ++owner)
-    for (const auto &h : territory::holdings(owner, territories[owner], year, range, state, *input))
-      if (!h.supported) errors.push_back({year, "Country has an unsupported detached holding", h.provinces.front(), {}});
+  if (input)
+    for (PolityId owner = 0; owner < static_cast<PolityId>(territories.size());
+         ++owner)
+      for (const auto &h : territory::holdings(owner, territories[owner], year,
+                                               range, state, *input))
+        if (!h.supported)
+          errors.push_back({year,
+                            "Country has an unsupported detached holding",
+                            h.provinces.front(),
+                            {}});
   for (ProvinceId provinceId = 0;
        provinceId < static_cast<ProvinceId>(state.provinces.size());
        ++provinceId) {
@@ -36,7 +43,10 @@ validateState(const State &state, const Configuration &configuration,
       errors.push_back({year, "Province has no valid culture", provinceId, {}});
     if (!province->culturePopulations.empty() &&
         state.dominantCultureOf(provinceId) != province->culture)
-      errors.push_back({year, "Province culture does not match its population", provinceId, {}});
+      errors.push_back({year,
+                        "Province culture does not match its population",
+                        provinceId,
+                        {}});
     if (province->religion != NoReligion &&
         !state.religions.contains(province->religion))
       errors.push_back(
@@ -80,13 +90,14 @@ validateState(const State &state, const Configuration &configuration,
   for (const auto &[subject, relation] : state.subjects) {
     if (subject == relation.overlord || !territorySizes.contains(subject) ||
         !territorySizes.contains(relation.overlord) ||
-        state.subjects.contains(relation.overlord) ||
-        relation.loyalty < 0.0 || relation.loyalty > 1.0)
+        state.subjects.contains(relation.overlord) || relation.loyalty < 0.0 ||
+        relation.loyalty > 1.0)
       errors.push_back({year, "Invalid subject relationship", {}, {}});
   }
   for (const auto &[pair, relation] : state.alliances) {
     if (pair.first >= pair.second || !territorySizes.contains(pair.first) ||
-        !territorySizes.contains(pair.second) || state.subjects.contains(pair.first) ||
+        !territorySizes.contains(pair.second) ||
+        state.subjects.contains(pair.first) ||
         state.subjects.contains(pair.second) || relation.commitment < 0.0 ||
         relation.commitment > 1.0)
       errors.push_back({year, "Invalid alliance relationship", {}, {}});
@@ -101,13 +112,19 @@ validateState(const State &state, const Configuration &configuration,
   if (requireWholeRegions) {
     std::map<RegionId, std::vector<ProvinceId>> regions;
     for (const auto &[id, region] : provinceRegions)
-      if (state::findProvince(state, id)) regions[region].push_back(id);
+      if (state::findProvince(state, id))
+        regions[region].push_back(id);
     std::set<RegionId> deferred;
-    if (neighbours) for (const auto &[region, ids] : regions) {
-      const auto owner = input ? territory::consolidationOwner(ids, year, range, state, *input, territories)
-          : warfare::consolidationOwner(ids, *neighbours, state.provinces);
-      if (!owner) deferred.insert(region);
-    }
+    if (neighbours)
+      for (const auto &[region, ids] : regions) {
+        const auto owner =
+            input ? territory::consolidationOwner(ids, year, range, state,
+                                                  *input, territories)
+                  : warfare::consolidationOwner(ids, *neighbours,
+                                                state.provinces);
+        if (!owner)
+          deferred.insert(region);
+      }
     std::map<RegionId, PolityId> owners;
     for (ProvinceId provinceId = 0;
          provinceId < static_cast<ProvinceId>(state.provinces.size());
@@ -120,7 +137,8 @@ validateState(const State &state, const Configuration &configuration,
         continue;
       const auto [owner, inserted] =
           owners.emplace(region->second, province->owner);
-      if (!inserted && owner->second != province->owner && !deferred.contains(region->second))
+      if (!inserted && owner->second != province->owner &&
+          !deferred.contains(region->second))
         errors.push_back(
             {year, "Region has split ownership", {}, region->second});
     }

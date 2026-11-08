@@ -1,8 +1,8 @@
 #pragma once
 #include "RandNum.h"
 #include "utils/ArdaUtils.h"
-#include "utils/Utils.h"
 #include "utils/SerialisationFwd.h"
+#include "utils/Utils.h"
 #include <algorithm>
 #include <iostream>
 #include <set>
@@ -18,10 +18,10 @@ struct NameData {
   std::set<std::string> originalDisallowedTokens;
   std::set<std::string> disallowedTokens;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &tags &originalDisallowedTokens &disallowedTokens;
-    ar &ideologyNames &factionNames;
+    ar & tags & originalDisallowedTokens & disallowedTokens;
+    ar & ideologyNames & factionNames;
   }
 };
 std::string generateTag(const std::string name,

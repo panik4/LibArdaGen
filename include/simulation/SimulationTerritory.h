@@ -15,24 +15,33 @@ struct Holding {
   bool home = false;
   bool supported = false;
 };
-std::vector<Holding> holdings(PolityId owner, std::span<const ProvinceId> provinces,
-    Year year, double maritimeRange, const State &state, const detail::NormalizedInput &input,
-    bool projected = false);
+std::vector<Holding> holdings(PolityId owner,
+                              std::span<const ProvinceId> provinces, Year year,
+                              double maritimeRange, const State &state,
+                              const detail::NormalizedInput &input,
+                              bool projected = false);
 bool supportedTransfer(std::span<const ProvinceId> bundle, PolityId recipient,
-    Year year, double maritimeRange, const State &state, const detail::NormalizedInput &input,
-    const std::vector<std::vector<ProvinceId>> &territories,
-    std::span<const ProvinceId> received = {});
+                       Year year, double maritimeRange, const State &state,
+                       const detail::NormalizedInput &input,
+                       const std::vector<std::vector<ProvinceId>> &territories,
+                       std::span<const ProvinceId> received = {});
 void prepareBorders(detail::NormalizedInput &input);
-double concessionCost(double geographicCost, double factor, double reconquest = 0.0);
-double reconquestStrength(std::span<const ProvinceId> provinces, PolityId recipient,
-    Year year, const State &state, const detail::NormalizedInput &input);
-std::optional<PolityId> consolidationOwner(std::span<const ProvinceId> region,
-    Year year, double maritimeRange, const State &state, const detail::NormalizedInput &input,
-    const std::vector<std::vector<ProvinceId>> &territories);
-double concessionFactor(std::span<const ProvinceId> provinces, PolityId recipient,
-    Year year, double landRange, double maritimeRange, const State &state,
-    const detail::NormalizedInput &input, HomeCosts *cache = nullptr);
+double concessionCost(double geographicCost, double factor,
+                      double reconquest = 0.0);
+double reconquestStrength(std::span<const ProvinceId> provinces,
+                          PolityId recipient, Year year, const State &state,
+                          const detail::NormalizedInput &input);
+std::optional<PolityId>
+consolidationOwner(std::span<const ProvinceId> region, Year year,
+                   double maritimeRange, const State &state,
+                   const detail::NormalizedInput &input,
+                   const std::vector<std::vector<ProvinceId>> &territories);
+double concessionFactor(std::span<const ProvinceId> provinces,
+                        PolityId recipient, Year year, double landRange,
+                        double maritimeRange, const State &state,
+                        const detail::NormalizedInput &input,
+                        HomeCosts *cache = nullptr);
 void enforce(Year year, const Configuration &configuration,
-    const detail::NormalizedInput &input, State &state,
-    const detail::AppendEvent &append, PolityId &nextPolity);
-}
+             const detail::NormalizedInput &input, State &state,
+             const detail::AppendEvent &append, PolityId &nextPolity);
+} // namespace Arda::Simulation::territory

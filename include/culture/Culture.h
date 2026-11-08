@@ -1,7 +1,7 @@
 #pragma once
-#include "language/Language.h"
-#include "entities/Colour.h"
 #include "areas/Area.h"
+#include "entities/Colour.h"
+#include "language/Language.h"
 #include "utils/SerialisationFwd.h"
 #include <string>
 namespace Arda {
@@ -21,7 +21,7 @@ public:
   std::shared_ptr<CultureGroup> cultureGroup;
   VisualType visualType;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/);
 };
 

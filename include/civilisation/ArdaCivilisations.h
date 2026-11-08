@@ -1,7 +1,7 @@
 #pragma once
 #include "FastWorldGenerator.h"
-#include "areas/ArdaRegion.h"
 #include "areas/ArdaContinent.h"
+#include "areas/ArdaRegion.h"
 #include "culture/CultureGroup.h"
 #include "culture/Religion.h"
 #include "utils/SerialisationFwd.h"
@@ -17,11 +17,11 @@ struct CivilizationData {
   double worldPopulationFactorSum = 0.0;
   double worldEconomicActivitySum = 0.0;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar &religions &cultures &cultureGroups &languageGroups;
-    ar &languages;
-    ar &worldPopulationFactorSum &worldEconomicActivitySum;
+    ar & religions & cultures & cultureGroups & languageGroups;
+    ar & languages;
+    ar & worldPopulationFactorSum & worldEconomicActivitySum;
   }
 };
 

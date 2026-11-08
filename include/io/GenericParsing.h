@@ -1,7 +1,7 @@
 #pragma once
+#include "ArdaGen.h"
 #include "FastWorldGenerator.h"
 #include "areas/ArdaRegion.h"
-#include "ArdaGen.h"
 #include "io/Parsing.h"
 #include <filesystem>
 #include <string>

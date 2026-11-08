@@ -6,7 +6,7 @@
 namespace Arda {
 class ArdaProvince;
 class ArdaRegion;
-}
+} // namespace Arda
 
 namespace Arda::Civilization {
 // Refresh generic classifications independently of game terrain conversion.

@@ -32,5 +32,4 @@ std::vector<int> getNumbers(const std::string &content, const char delimiter,
   return numbers;
 }
 
-
 }; // namespace Arda::Parsing

@@ -25,7 +25,7 @@ struct ScenarioPosition {
   PositionType type;
   int typeIndex;
 
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
     ar & position & type & typeIndex;
   }
@@ -56,7 +56,7 @@ public:
   ~ArdaProvince();
 
   // serialisation
-  template<class Archive>
+  template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/);
   // operators
   bool operator==(const Arda::ArdaProvince &right) const {
@@ -70,5 +70,3 @@ public:
 } // namespace Arda
 
 BOOST_CLASS_EXPORT_KEY(Arda::ArdaProvince)
-
-

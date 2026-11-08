@@ -3,10 +3,10 @@
 #include "RandNum.h"
 #include "simulation/SimulationDevelopment.h"
 #include "simulation/SimulationDiplomacy.h"
-#include "simulation/SimulationState.h"
-#include "simulation/SimulationWarfare.h"
 #include "simulation/SimulationHoldingGeography.h"
+#include "simulation/SimulationState.h"
 #include "simulation/SimulationTerritory.h"
+#include "simulation/SimulationWarfare.h"
 
 #include <algorithm>
 #include <array>
@@ -387,8 +387,7 @@ double nextCentralization(double current, double target, double centuries,
 GovernmentForm
 governmentFor(Polity &polity, Year year, const Configuration &configuration,
               bool hasCoastalProvince, double stability, double navyTradition,
-              double armyTradition, double warPressure,
-              double centuries,
+              double armyTradition, double warPressure, double centuries,
               const PoliticalDirectionSnapshot &directionSnapshot,
               GovernmentTransitionDiagnostics &diagnostics) {
   const auto &power = polity.politicalPower;
@@ -905,8 +904,8 @@ void updatePoliticalStates(Year nextYear, double centuries,
     update.armyTradition = armyTradition;
     update.navyTradition = navyTradition;
     update.stability = stability;
-    update.readiness = state::readinessAt(*polity, nextYear) *
-                       readinessMultipliers[index];
+    update.readiness =
+        state::readinessAt(*polity, nextYear) * readinessMultipliers[index];
     update.politicalMovements = polity->politicalMovements;
     update.politicalMovements[static_cast<int>(update.governmentForm)] =
         std::clamp(stability * (1.0 - centralization), 0.0, 1.0);
@@ -919,18 +918,23 @@ void implode(const Year nextYear, double centuries,
              const NormalizedInput &normalized, State &state,
              const AppendEvent &append, PolityId &nextPolity) {
   const auto territories = state::territoriesByPolity(state);
-  const auto administration = development::assessAdministration(nextYear, configuration, normalized, state);
-  const auto concentration = diplomacy::assessConcentration(state, configuration, nextYear, normalized);
+  const auto administration = development::assessAdministration(
+      nextYear, configuration, normalized, state);
+  const auto concentration = diplomacy::assessConcentration(
+      state, configuration, nextYear, normalized);
   const auto areaOf = [&](ProvinceId id) {
     const auto found = normalized.environments.find(id);
-    return found == normalized.environments.end() ? 1.0
-        : static_cast<double>(std::max<size_t>(1, found->second.area));
+    return found == normalized.environments.end()
+               ? 1.0
+               : static_cast<double>(std::max<size_t>(1, found->second.area));
   };
   double worldArea = 0.0;
   for (const auto &territory : territories)
-    for (const auto id : territory) worldArea += areaOf(id);
-  const auto minimumArea = worldArea /
-      (4.0 * static_cast<double>(std::max<size_t>(1, configuration.targetPolityCount)));
+    for (const auto id : territory)
+      worldArea += areaOf(id);
+  const auto minimumArea =
+      worldArea / (4.0 * static_cast<double>(std::max<size_t>(
+                             1, configuration.targetPolityCount)));
   const double postStabilizationProgress =
       configuration.polityStabilizationStartYear >= configuration.targetYear
           ? 0.0
@@ -990,9 +994,9 @@ void implode(const Year nextYear, double centuries,
         capacity <= 0.0
             ? 0.0
             : std::max(0.0, administration[polityId].load / capacity - 1.0);
-    const auto decayPressure =
-        1.0 + 2.0 * stabilityPressure + 6.0 * overCapacityPressure +
-        4.0 * concentration.pressure[polityId];
+    const auto decayPressure = 1.0 + 2.0 * stabilityPressure +
+                               6.0 * overCapacityPressure +
+                               4.0 * concentration.pressure[polityId];
     const bool decaySplit =
         (stabilityPressure > 0.0 || overCapacityPressure > 0.0 ||
          concentration.pressure[polityId] > 0.0) &&
@@ -1005,38 +1009,51 @@ void implode(const Year nextYear, double centuries,
         return wholeRegions ? normalized.provinceRegions.at(id) : id;
       };
       std::map<int, std::vector<ProvinceId>> units;
-      for (const auto id : provinceIds) units[unitOf(id)].push_back(id);
+      for (const auto id : provinceIds)
+        units[unitOf(id)].push_back(id);
       const auto capitalUnit = unitOf(polity->capitalProvince);
       units.erase(capitalUnit);
       if (wholeRegions) {
         std::vector<int> mixed;
         for (const auto &[unit, ids] : units) {
           const auto region = normalized.regions.find(unit);
-          if (region == normalized.regions.end() || region->second.size() != ids.size())
+          if (region == normalized.regions.end() ||
+              region->second.size() != ids.size())
             mixed.push_back(unit);
         }
-        for (const auto unit : mixed) units.erase(unit);
+        for (const auto unit : mixed)
+          units.erase(unit);
       }
       std::map<int, double> risk;
-      const auto coreDistances = geography::assess(polityId, nextYear, state, normalized, provinceIds);
-      const auto landRange = std::min(configuration.warMaximumDistance,
-          configuration.initialLandWarRange * std::pow(1.0 + configuration.landWarRangeGrowthPerCentury,
-          std::max(0.0, static_cast<double>(nextYear - configuration.startYear) / 100.0)));
+      const auto coreDistances =
+          geography::assess(polityId, nextYear, state, normalized, provinceIds);
+      const auto landRange = std::min(
+          configuration.warMaximumDistance,
+          configuration.initialLandWarRange *
+              std::pow(1.0 + configuration.landWarRangeGrowthPerCentury,
+                       std::max(0.0, static_cast<double>(
+                                         nextYear - configuration.startYear) /
+                                         100.0)));
       for (const auto &[unit, ids] : units) {
         double score = 0.0;
         for (const auto id : ids) {
           const auto found = coreDistances.find(id);
-          const auto distance = found == coreDistances.end() ? 0.0 : found->second / std::max(1.0, landRange);
-          score += 1.0 - state::integrationAt(state.provinces[id], nextYear) + distance;
+          const auto distance = found == coreDistances.end()
+                                    ? 0.0
+                                    : found->second / std::max(1.0, landRange);
+          score += 1.0 - state::integrationAt(state.provinces[id], nextYear) +
+                   distance;
         }
         risk[unit] = score / static_cast<double>(ids.size());
       }
       std::vector<std::pair<double, int>> seeds;
-      for (const auto &[unit, score] : risk) seeds.emplace_back(score, unit);
+      for (const auto &[unit, score] : risk)
+        seeds.emplace_back(score, unit);
       std::sort(seeds.rbegin(), seeds.rend());
       const auto maximum = provinceIds.size() / 4;
       double parentArea = 0.0;
-      for (const auto id : provinceIds) parentArea += areaOf(id);
+      for (const auto id : provinceIds)
+        parentArea += areaOf(id);
       std::vector<ProvinceId> seceding;
       std::vector<uint8_t> selected(state.provinces.size(), 0);
       double selectedArea = 0.0;
@@ -1044,10 +1061,14 @@ void implode(const Year nextYear, double centuries,
       for (const auto &[score, seed] : seeds) {
         geography::Distances seedDistances{{units.at(seed).front(), 0.0}};
         geography::spread(seedDistances, polityId, 1.0, state, normalized);
-        std::set<std::pair<double, int>, std::greater<>> frontier{{score, seed}};
+        std::set<std::pair<double, int>, std::greater<>> frontier{
+            {score, seed}};
         std::set<int> visited;
-        for (const auto id : seceding) selected[id] = 0;
-        seceding.clear(); selectedUnits = 0; selectedArea = 0.0;
+        for (const auto id : seceding)
+          selected[id] = 0;
+        seceding.clear();
+        selectedUnits = 0;
+        selectedArea = 0.0;
         while (!frontier.empty()) {
           auto best = frontier.begin();
           double bestScore = -1.0;
@@ -1055,55 +1076,75 @@ void implode(const Year nextYear, double centuries,
             double distance = 0.0, contacts = 0.0, edges = 0.0;
             for (auto id : units.at(it->second)) {
               const auto found = seedDistances.find(id);
-              distance += found == seedDistances.end() ? std::numeric_limits<double>::infinity() : found->second;
+              distance += found == seedDistances.end()
+                              ? std::numeric_limits<double>::infinity()
+                              : found->second;
               for (auto next : normalized.neighbours.at(id)) {
                 ++edges;
                 contacts += selected[next] != 0;
               }
             }
-            const auto value = geography::cohesion(distance / units.at(it->second).size(),
-                landRange, edges > 0 ? contacts / edges : 0.0);
-            if (value > bestScore) { bestScore = value; best = it; }
+            const auto value = geography::cohesion(
+                distance / units.at(it->second).size(), landRange,
+                edges > 0 ? contacts / edges : 0.0);
+            if (value > bestScore) {
+              bestScore = value;
+              best = it;
+            }
           }
           const auto unit = best->second;
           frontier.erase(best);
-          if (!visited.insert(unit).second) continue;
+          if (!visited.insert(unit).second)
+            continue;
           const auto &ids = units.at(unit);
-          if (seceding.size() + ids.size() > maximum) continue;
+          if (seceding.size() + ids.size() > maximum)
+            continue;
           auto proposed = seceding;
           proposed.insert(proposed.end(), ids.begin(), ids.end());
           double proposedArea = selectedArea;
-          for (const auto id : ids) proposedArea += areaOf(id);
-          if (proposedArea > parentArea * 0.25) continue;
+          for (const auto id : ids)
+            proposedArea += areaOf(id);
+          if (proposedArea > parentArea * 0.25)
+            continue;
           std::set<ProvinceId> disconnected(proposed.begin(), proposed.end());
           std::vector<ProvinceId> connected{proposed.front()};
           disconnected.erase(proposed.front());
           for (size_t head = 0; head < connected.size(); ++head)
             for (auto next : normalized.neighbours.at(connected[head]))
-              if (disconnected.erase(next)) connected.push_back(next);
-          if (!disconnected.empty()) continue;
-          if (!warfare::remainsContiguousAfterConquest(proposed, normalized.neighbours, state.provinces))
+              if (disconnected.erase(next))
+                connected.push_back(next);
+          if (!disconnected.empty())
+            continue;
+          if (!warfare::remainsContiguousAfterConquest(
+                  proposed, normalized.neighbours, state.provinces))
             continue;
           seceding = std::move(proposed);
           selectedArea = proposedArea;
-          for (const auto id : ids) selected[id] = 1;
+          for (const auto id : ids)
+            selected[id] = 1;
           ++selectedUnits;
           for (const auto id : ids) {
             const auto adjacent = normalized.neighbours.find(id);
-            if (adjacent == normalized.neighbours.end()) continue;
+            if (adjacent == normalized.neighbours.end())
+              continue;
             for (const auto next : adjacent->second) {
               const auto *province = state::findProvince(state, next);
-              if (!province || province->owner != polityId) continue;
+              if (!province || province->owner != polityId)
+                continue;
               const auto neighbourUnit = unitOf(next);
-              if (units.contains(neighbourUnit) && !visited.contains(neighbourUnit))
+              if (units.contains(neighbourUnit) &&
+                  !visited.contains(neighbourUnit))
                 frontier.emplace(risk.at(neighbourUnit), neighbourUnit);
             }
           }
         }
-        if (selectedUnits >= 2 && selectedArea >= minimumArea) break;
+        if (selectedUnits >= 2 && selectedArea >= minimumArea)
+          break;
       }
-      if (selectedUnits < 2 || seceding.size() < 2) continue;
-      if (selectedArea < minimumArea) continue;
+      if (selectedUnits < 2 || seceding.size() < 2)
+        continue;
+      if (selectedArea < minimumArea)
+        continue;
       const size_t successorCount = 1;
       std::vector<PolityId> successors;
       successors.reserve(successorCount);
@@ -1144,31 +1185,36 @@ void implode(const Year nextYear, double centuries,
       const std::vector<int> assignments(seceding.size(), 0);
       for (size_t index = 0; index < seceding.size(); ++index)
         append({nextYear, EventType::TransferProvince, seceding[index],
-                normalized.provinceRegions.at(seceding[index]),
-                successors[0], polityId,
-                -1, NoReligion, 0.0, 0.0, "peripheral secession"});
-      std::vector<std::map<CultureId, double>> successorCultures(successors.size());
+                normalized.provinceRegions.at(seceding[index]), successors[0],
+                polityId, -1, NoReligion, 0.0, 0.0, "peripheral secession"});
+      std::vector<std::map<CultureId, double>> successorCultures(
+          successors.size());
       for (size_t index = 0; index < seceding.size(); ++index) {
         const auto *province = state::findProvince(state, seceding[index]);
-        if (!province) continue;
-        auto &totals = successorCultures[static_cast<size_t>(assignments[index])];
+        if (!province)
+          continue;
+        auto &totals =
+            successorCultures[static_cast<size_t>(assignments[index])];
         for (const auto &[cultureId, population] : province->culturePopulations)
           totals[cultureId] += population;
       }
       for (size_t index = 0; index < successors.size(); ++index) {
         const auto &totals = successorCultures[index];
-        if (totals.empty()) continue;
-        const auto dominant = std::max_element(
-            totals.begin(), totals.end(), [](const auto &left, const auto &right) {
-              return left.second < right.second;
-            });
+        if (totals.empty())
+          continue;
+        const auto dominant =
+            std::max_element(totals.begin(), totals.end(),
+                             [](const auto &left, const auto &right) {
+                               return left.second < right.second;
+                             });
         append({nextYear, EventType::SetPrimaryCulture, -1, -1,
-                successors[index], NoPolity, dominant->first, NoReligion,
-                0.0, 0.0, "successor primary culture"});
+                successors[index], NoPolity, dominant->first, NoReligion, 0.0,
+                0.0, "successor primary culture"});
       }
       std::vector<PolityId> breakaways;
       for (const auto &[subject, relation] : state.subjects)
-        if (relation.overlord == polityId && chance(std::clamp(1.25 - relation.loyalty, 0.0, 1.0)))
+        if (relation.overlord == polityId &&
+            chance(std::clamp(1.25 - relation.loyalty, 0.0, 1.0)))
           breakaways.push_back(subject);
       for (const auto subject : breakaways) {
         Event release{nextYear, EventType::SetSubjectRelation};
@@ -1190,7 +1236,8 @@ void consolidateRegions(const Year nextYear, const Configuration &configuration,
   for (const auto &[regionId, provinceIds] : normalized.regions) {
     const auto safeOwner = territory::consolidationOwner(
         provinceIds, nextYear, range, state, normalized, territories);
-    if (!safeOwner) continue;
+    if (!safeOwner)
+      continue;
     const auto dominant = *safeOwner;
     for (const auto provinceId : provinceIds) {
       const auto *province = state::findProvince(state, provinceId);

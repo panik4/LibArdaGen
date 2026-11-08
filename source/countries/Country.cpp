@@ -1,12 +1,10 @@
 #include "countries/Country.h"
 namespace Arda {
-Country::Country() {
-}
+Country::Country() {}
 
 Country::Country(std::string tag, int ID, std::string name,
                  std::string adjective, Gfx::Flag flag)
-    : tag{tag}, adjective{adjective}, flag{flag},
-      Fwg::Areas::Area() {
+    : tag{tag}, adjective{adjective}, flag{flag}, Fwg::Areas::Area() {
   this->ID = ID;
   this->flag.flip();
   this->name = name;
@@ -42,7 +40,8 @@ void Country::assignRegions(
         Fwg::Utils::Random::selectRandom(ardaRegion->neighbourRegions);
 
     // Safety check: index is valid in ardaRegions
-    if (nextRegion != nullptr && nextRegion->ID >= 0 && nextRegion->ID < ardaRegions.size()) {
+    if (nextRegion != nullptr && nextRegion->ID >= 0 &&
+        nextRegion->ID < ardaRegions.size()) {
       auto nextArdaRegion = ardaRegions[nextRegion->ID];
       // Skip regions already assigned, water, or wasteland
       if (nextArdaRegion && !nextArdaRegion->assigned &&
@@ -94,7 +93,9 @@ void Country::selectCapital() {
     capitalRegion = ownedRegions[0];
     capitalRegionID = capitalRegion->ID;
   }
-  capitalProvinceID = capitalRegion->ardaProvinces.empty() ? -1 : capitalRegion->ardaProvinces.front()->ID;
+  capitalProvinceID = capitalRegion->ardaProvinces.empty()
+                          ? -1
+                          : capitalRegion->ardaProvinces.front()->ID;
   // in this region, select the single most significant location
   max = 0;
   for (const auto &location : capitalRegion->locations) {

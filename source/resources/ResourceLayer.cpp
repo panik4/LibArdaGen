@@ -1,27 +1,28 @@
-#include "resources/ResourceGeneration.h"
 #include "resources/ResourceLayer.h"
+#include "resources/ResourceGeneration.h"
 namespace Arda::Resources {
-std::vector<float> generateResourceLayer(const Utils::ResConfig &config, int seed, const Fwg::Areas::AreaData &areas, Fwg::Climate::ClimateData &climate) {
-std::vector<float> resPrev;
+std::vector<float> generateResourceLayer(const Utils::ResConfig &config,
+                                         int seed,
+                                         const Fwg::Areas::AreaData &areas,
+                                         Fwg::Climate::ClimateData &climate) {
+  std::vector<float> resPrev;
   if (config.random) {
     resPrev = Fwg::Resources::randomResourceLayer(
         config.name, config.noiseConfig.fractalFrequency,
         config.noiseConfig.tanFactor, config.noiseConfig.cutOff,
-        config.noiseConfig.mountainBonus,
-        seed);
+        config.noiseConfig.mountainBonus, seed);
   } else if (config.considerSea) {
     resPrev = Fwg::Resources::coastDependentLayer(
-        config.name, config.oceanFactor, config.lakeFactor,
-        areas.provinces);
+        config.name, config.oceanFactor, config.lakeFactor, areas.provinces);
   } else {
     resPrev = Fwg::Resources::climateDependentLayer(
         config.name, config.noiseConfig.fractalFrequency,
         config.noiseConfig.tanFactor, config.noiseConfig.cutOff,
         config.noiseConfig.mountainBonus, config.considerClimate,
-        config.climateEffects, config.considerTrees,
-        config.treeEffects, climate);
+        config.climateEffects, config.considerTrees, config.treeEffects,
+        climate);
   }
 
-return resPrev;
+  return resPrev;
 }
-}
+} // namespace Arda::Resources

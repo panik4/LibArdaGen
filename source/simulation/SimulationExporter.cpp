@@ -1,7 +1,7 @@
 #include "simulation/SimulationExporter.h"
 
-#include "simulation/SimulationState.h"
 #include "simulation/SimulationDiplomacy.h"
+#include "simulation/SimulationState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,21 +52,28 @@ void exportFormables(SimulationExport &exported, const State &state,
     const auto historicalPolity = state::findPolity(state, historicalPolityId);
     if (!historicalPolity)
       continue;
-    if (!exported.polities.at(historicalPolityId).provinceIds.empty()) continue;
+    if (!exported.polities.at(historicalPolityId).provinceIds.empty())
+      continue;
     std::set<PolityId> currentOwners;
     bool complete = true;
     for (auto id : peakProvinceIds) {
       const auto *province = state::findProvince(state, id);
-      if (!province || province->owner == NoPolity) { complete = false; break; }
+      if (!province || province->owner == NoPolity) {
+        complete = false;
+        break;
+      }
       currentOwners.insert(province->owner);
     }
-    if (!complete || currentOwners.empty()) continue;
+    if (!complete || currentOwners.empty())
+      continue;
 
     SimulationFormableExport formable;
     formable.historicalPolityId = historicalPolityId;
     formable.requiredProvinceIds = peakProvinceIds;
-    formable.currentOwnerId = currentOwners.size() == 1 ? *currentOwners.begin() : NoPolity;
-    formable.candidateOwnerIds.assign(currentOwners.begin(), currentOwners.end());
+    formable.currentOwnerId =
+        currentOwners.size() == 1 ? *currentOwners.begin() : NoPolity;
+    formable.candidateOwnerIds.assign(currentOwners.begin(),
+                                      currentOwners.end());
     for (const auto provinceId : peakProvinceIds) {
       const auto region = provinceRegions.find(provinceId);
       if (region != provinceRegions.end() && region->second >= 0 &&
@@ -411,63 +418,99 @@ struct HistoricalImportance {
   std::optional<Year> lastRelevantYear;
 };
 
-std::map<PolityId, HistoricalImportance> historicalImportance(
-    const State &state, const EventStore &events,
-    const std::map<ProvinceId, size_t> &provinceAreas,
-    const Configuration &configuration) {
-  struct Province { PolityId owner = NoPolity; double population = 0, development = 0; };
+std::map<PolityId, HistoricalImportance>
+historicalImportance(const State &state, const EventStore &events,
+                     const std::map<ProvinceId, size_t> &provinceAreas,
+                     const Configuration &configuration) {
+  struct Province {
+    PolityId owner = NoPolity;
+    double population = 0, development = 0;
+  };
   std::map<ProvinceId, Province> provinces;
-  struct Totals { double land = 0, strength = 0; size_t count = 0; };
+  struct Totals {
+    double land = 0, strength = 0;
+    size_t count = 0;
+  };
   std::map<PolityId, Totals> totals;
   std::map<PolityId, HistoricalImportance> history;
   const auto areaOf = [&](ProvinceId id) {
     const auto area = provinceAreas.find(id);
-    return area == provinceAreas.end() ? 1.0 : static_cast<double>(std::max<size_t>(1, area->second));
+    return area == provinceAreas.end()
+               ? 1.0
+               : static_cast<double>(std::max<size_t>(1, area->second));
   };
   const auto account = [&](ProvinceId id, const Province &province, int sign) {
-    if (province.owner == NoPolity) return;
+    if (province.owner == NoPolity)
+      return;
     auto &sum = totals[province.owner];
     sum.land += sign * areaOf(id);
-    sum.strength += sign * (province.population * 0.01 + province.development * 10.0);
-    if (sign > 0) ++sum.count; else --sum.count;
+    sum.strength +=
+        sign * (province.population * 0.01 + province.development * 10.0);
+    if (sign > 0)
+      ++sum.count;
+    else
+      --sum.count;
   };
   const auto credit = [&](Year start, Year end) {
-    if (end <= start) return;
+    if (end <= start)
+      return;
     double land = 0, strength = 0;
-    for (const auto &[id, sum] : totals) if (sum.count) {
-      land += sum.land; strength += std::max(0.0, sum.strength);
-    }
+    for (const auto &[id, sum] : totals)
+      if (sum.count) {
+        land += sum.land;
+        strength += std::max(0.0, sum.strength);
+      }
     for (const auto &[id, sum] : totals) {
       auto &importance = history[id];
       const auto landShare = sum.count && land > 0 ? sum.land / land : 0.0;
-      const auto powerShare = sum.count && strength > 0 ? std::max(0.0, sum.strength) / strength : 0.0;
+      const auto powerShare = sum.count && strength > 0
+                                  ? std::max(0.0, sum.strength) / strength
+                                  : 0.0;
       if (landShare >= 0.005 || powerShare >= 0.01)
         importance.consecutiveYears += static_cast<double>(end - start);
-      else importance.consecutiveYears = 0.0;
-      importance.longestSignificantYears = std::max(importance.longestSignificantYears, importance.consecutiveYears);
-      if (landShare >= 0.001 || powerShare >= 0.002) importance.lastRelevantYear = end;
+      else
+        importance.consecutiveYears = 0.0;
+      importance.longestSignificantYears = std::max(
+          importance.longestSignificantYears, importance.consecutiveYears);
+      if (landShare >= 0.001 || powerShare >= 0.002)
+        importance.lastRelevantYear = end;
     }
   };
   Year year = configuration.startYear;
   for (size_t index = 0; index < events.size(); ++index) {
     const auto &header = events.header(index);
-    if (header.year > state.year) break;
-    if (header.year > year) { credit(year, header.year); year = header.year; }
+    if (header.year > state.year)
+      break;
+    if (header.year > year) {
+      credit(year, header.year);
+      year = header.year;
+    }
     const auto type = header.type;
-    if (type != EventType::InitializeProvince && type != EventType::TransferProvince &&
-        type != EventType::ConsolidateRegion && type != EventType::ColonizeProvince &&
-        type != EventType::UpdatePopulation && type != EventType::UpdateDevelopment) continue;
-    events.visit(index, [&]<EventType Type>(const EventHeader &, const EventPayload<Type> &event) {
-      if constexpr (Type == EventType::InitializeProvince || Type == EventType::TransferProvince ||
-          Type == EventType::ConsolidateRegion || Type == EventType::ColonizeProvince ||
-          Type == EventType::UpdatePopulation || Type == EventType::UpdateDevelopment) {
+    if (type != EventType::InitializeProvince &&
+        type != EventType::TransferProvince &&
+        type != EventType::ConsolidateRegion &&
+        type != EventType::ColonizeProvince &&
+        type != EventType::UpdatePopulation &&
+        type != EventType::UpdateDevelopment)
+      continue;
+    events.visit(index, [&]<EventType Type>(const EventHeader &,
+                                            const EventPayload<Type> &event) {
+      if constexpr (Type == EventType::InitializeProvince ||
+                    Type == EventType::TransferProvince ||
+                    Type == EventType::ConsolidateRegion ||
+                    Type == EventType::ColonizeProvince ||
+                    Type == EventType::UpdatePopulation ||
+                    Type == EventType::UpdateDevelopment) {
         auto &province = provinces[event.provinceId];
         account(event.provinceId, province, -1);
         if constexpr (Type == EventType::InitializeProvince) {
           province = {event.polityId, event.value, event.secondaryValue};
-        } else if constexpr (Type == EventType::UpdatePopulation) province.population = event.value;
-        else if constexpr (Type == EventType::UpdateDevelopment) province.development = event.value;
-        else province.owner = event.polityId;
+        } else if constexpr (Type == EventType::UpdatePopulation)
+          province.population = event.value;
+        else if constexpr (Type == EventType::UpdateDevelopment)
+          province.development = event.value;
+        else
+          province.owner = event.polityId;
         account(event.provinceId, province, 1);
       }
     });
@@ -476,7 +519,8 @@ std::map<PolityId, HistoricalImportance> historicalImportance(
   return history;
 }
 
-void exportSignificantPolities(SimulationExport &exported, const State &state,
+void exportSignificantPolities(
+    SimulationExport &exported, const State &state,
     const std::map<PolityId, HistoricalImportance> &importance) {
   constexpr Year recentCollapseYears = 100;
   std::set<PolityId> currentPolities;
@@ -497,7 +541,8 @@ void exportSignificantPolities(SimulationExport &exported, const State &state,
         polity->dissolvedYear && *polity->dissolvedYear <= state.year &&
         state.year - *polity->dissolvedYear <= recentCollapseYears;
     const auto historical = importance.find(polityId);
-    const auto retained = historical != importance.end() &&
+    const auto retained =
+        historical != importance.end() &&
         (historical->second.longestSignificantYears >= 100.0 ||
          (recentlyDissolved && historical->second.lastRelevantYear &&
           state.year - *historical->second.lastRelevantYear <= 100));
@@ -568,9 +613,11 @@ void exportPolityStatistics(SimulationExport &exported) {
     const auto &formable = entry.second;
     for (auto candidate : formable.candidateOwnerIds) {
       const auto owner = exported.polities.find(candidate);
-      if (owner == exported.polities.end()) continue;
+      if (owner == exported.polities.end())
+        continue;
       ++owner->second.statistics.formableCount;
-      ++owner->second.statistics.formableCountsByRequiredProvinceCount[formable.requiredProvinceIds.size()];
+      ++owner->second.statistics.formableCountsByRequiredProvinceCount
+            [formable.requiredProvinceIds.size()];
     }
   }
 }
@@ -585,7 +632,9 @@ SimulationExport SimulationExporter::exportFinalState(
     const Configuration &configuration) {
   SimulationExport exported;
   exported.year = state.year;
-  exported.balance = diplomacy::assessConcentration(state, configuration, state.year, provinceAreas).statistics;
+  exported.balance = diplomacy::assessConcentration(state, configuration,
+                                                    state.year, provinceAreas)
+                         .statistics;
   exported.cultures = state.cultures;
   exported.religions = state.religions;
   exported.wars = wars;
@@ -596,7 +645,8 @@ SimulationExport SimulationExporter::exportFinalState(
   const auto metrics = calculateProvinceExportMetrics(state, provinceAreas);
   exportProvinceData(exported, state, provinceRegions, provinceAreas, metrics);
   exportHistoricalOwnership(exported, state, provinceRegions, polityHistory);
-  exportSignificantPolities(exported, state,
+  exportSignificantPolities(
+      exported, state,
       historicalImportance(state, events, provinceAreas, configuration));
   exportCoresAndClaims(exported, state, provinceRegions, events, polityHistory,
                        configuration);

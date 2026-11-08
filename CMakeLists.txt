@@ -56,6 +56,7 @@ if (MSVC)
     target_compile_options(LibArdaGen PRIVATE
         /W4
         /MP
+        /bigobj
         $<$<CONFIG:Release>:/O2>
     )
 else()
@@ -83,8 +84,60 @@ target_link_libraries(LibArdaGen
         FastWorldGenLib
 )
 
+if (BUILD_TESTING)
+    set(LIBARDAGEN_TEST_RESOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../resources"
+        CACHE PATH "Resources used by LibArdaGen civilisation and flag tests")
+    if (NOT IS_DIRECTORY "${LIBARDAGEN_TEST_RESOURCE_DIR}")
+        message(FATAL_ERROR
+            "LibArdaGen tests need resources. Set LIBARDAGEN_TEST_RESOURCE_DIR to the RandomParadox resources directory.")
+    endif()
+    add_executable(LibArdaGenCivilisationOperationTests tests/CivilisationOperationTests.cpp)
+    target_link_libraries(LibArdaGenCivilisationOperationTests PRIVATE LibArdaGen)
+    add_test(NAME LibArdaGenCivilisationOperationTests COMMAND LibArdaGenCivilisationOperationTests
+        "${LIBARDAGEN_TEST_RESOURCE_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/civilisation-test-work")
+    add_executable(LibArdaGenSimulationOptimizationTests
+        tests/SimulationOptimizationTests.cpp
+        tests/SimulationWarfareTests.cpp
+        tests/SimulationSetupTests.cpp
+        tests/SimulationMaritimeTests.cpp
+        tests/SimulationEventStoreTests.cpp
+        tests/SimulationYearEndTests.cpp
+        tests/SimulationAlgorithmTests.cpp
+    )
+    target_link_libraries(LibArdaGenSimulationOptimizationTests PRIVATE LibArdaGen)
+    add_test(NAME LibArdaGenSimulationOptimizationTests
+             COMMAND LibArdaGenSimulationOptimizationTests)
+endif()
+
 # ------------------------------------------------------------
 # Diagnostics
 # ------------------------------------------------------------
 get_target_property(LibArdaGen_inc_dirs LibArdaGen INCLUDE_DIRECTORIES)
 message(STATUS "LibArdaGen include directories: ${LibArdaGen_inc_dirs}")
+
+if (BUILD_TESTING)
+    add_executable(LibArdaGenFlagTests tests/FlagTests.cpp)
+    target_link_libraries(LibArdaGenFlagTests PRIVATE LibArdaGen)
+    add_test(NAME LibArdaGenFlagTests COMMAND LibArdaGenFlagTests
+        "${LIBARDAGEN_TEST_RESOURCE_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/flag-test-work")
+    foreach(mode preserve recolour empty)
+        add_test(NAME LibArdaGenFlagTests-${mode} COMMAND LibArdaGenFlagTests
+            "${LIBARDAGEN_TEST_RESOURCE_DIR}"
+            "${CMAKE_CURRENT_BINARY_DIR}/flag-test-work" "${mode}")
+    endforeach()
+    add_custom_target(LibArdaGenTests)
+    add_dependencies(LibArdaGenTests
+        LibArdaGenCivilisationOperationTests
+        LibArdaGenSimulationOptimizationTests
+        LibArdaGenFlagTests)
+    set_tests_properties(
+        LibArdaGenCivilisationOperationTests
+        LibArdaGenSimulationOptimizationTests
+        LibArdaGenFlagTests
+        LibArdaGenFlagTests-preserve
+        LibArdaGenFlagTests-recolour
+        LibArdaGenFlagTests-empty
+        PROPERTIES LABELS "LibArdaGen")
+endif()

@@ -8,12 +8,13 @@ struct ConcentrationAssessment {
   SimulationBalanceStatistics statistics;
   std::vector<double> pressure;
 };
-ConcentrationAssessment assessConcentration(const State &state,
-    const Configuration &configuration, Year year,
-    const std::map<ProvinceId, size_t> &provinceAreas);
-ConcentrationAssessment assessConcentration(const State &state,
-    const Configuration &configuration, Year year,
-    const detail::NormalizedInput &normalized);
+ConcentrationAssessment
+assessConcentration(const State &state, const Configuration &configuration,
+                    Year year,
+                    const std::map<ProvinceId, size_t> &provinceAreas);
+ConcentrationAssessment
+assessConcentration(const State &state, const Configuration &configuration,
+                    Year year, const detail::NormalizedInput &normalized);
 
 double politicalDistance(const Polity &left, const Polity &right);
 bool allied(const State &state, PolityId left, PolityId right);

@@ -18,8 +18,9 @@ void fillLogRow(EventLogRow &row,
   row.previousPolityId = payload.right;
   row.value = payload.commitment;
 }
-void fillLogRow(EventLogRow &row,
-                const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
+void fillLogRow(
+    EventLogRow &row,
+    const EventPayload<EventType::AssimilateProvinceCulture> &payload) {
   row.provinceId = payload.provinceId;
   row.cultureId = payload.cultureId;
   row.value = payload.fraction;

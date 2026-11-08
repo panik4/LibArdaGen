@@ -2,9 +2,9 @@
 #include "areas/SuperRegion.h"
 #include "civilisation/ArdaCivilisations.h"
 #include "civilisation/CivilisationLayer.h"
+#include "civilisation/CivilizationConfig.h"
 #include "countries/Country.h"
 #include "rendering/Visualization.h"
-#include "civilisation/CivilizationConfig.h"
 
 namespace Arda::Gfx {
 Fwg::Gfx::Image displayDevelopment(
@@ -56,7 +56,8 @@ Fwg::Gfx::Image visualiseCountries(
 } // namespace Arda::Gfx
 
 namespace Arda::Gfx {
-Fwg::Gfx::Image displayTerrainTypes(
-    const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
-    int width, int height, const std::map<std::string, Fwg::Gfx::Colour> &palette);
+Fwg::Gfx::Image
+displayTerrainTypes(const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
+                    int width, int height,
+                    const std::map<std::string, Fwg::Gfx::Colour> &palette);
 }
