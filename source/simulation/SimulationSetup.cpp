@@ -244,7 +244,8 @@ void initializeWorld(const Configuration &configuration,
   for (size_t index = 0; index < polityProvinces.size(); ++index) {
     const auto polityId = static_cast<PolityId>(index);
     const auto provinceId = polityProvinces[index].front();
-    const auto &province = run.normalized.provinces.at(provinceId);
+    // Retain the existing invariant check even though the value is unused.
+    (void)run.normalized.provinces.at(provinceId);
     auto createPolity = Event{configuration.startYear,
                               EventType::CreatePolity,
                               -1,

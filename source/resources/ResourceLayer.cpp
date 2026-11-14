@@ -8,19 +8,19 @@ std::vector<float> generateResourceLayer(const Utils::ResConfig &config,
   std::vector<float> resPrev;
   if (config.random) {
     resPrev = Fwg::Resources::randomResourceLayer(
-        config.name, config.noiseConfig.fractalFrequency,
+        config.name, static_cast<float>(config.noiseConfig.fractalFrequency),
         config.noiseConfig.tanFactor, config.noiseConfig.cutOff,
         config.noiseConfig.mountainBonus, seed);
   } else if (config.considerSea) {
     resPrev = Fwg::Resources::coastDependentLayer(
-        config.name, config.oceanFactor, config.lakeFactor, areas.provinces);
+        config.name, static_cast<float>(config.oceanFactor),
+        static_cast<float>(config.lakeFactor), areas.provinces);
   } else {
     resPrev = Fwg::Resources::climateDependentLayer(
-        config.name, config.noiseConfig.fractalFrequency,
-        config.noiseConfig.tanFactor, config.noiseConfig.cutOff,
-        config.noiseConfig.mountainBonus, config.considerClimate,
-        config.climateEffects, config.considerTrees, config.treeEffects,
-        climate);
+        config.name, static_cast<float>(config.noiseConfig.fractalFrequency),
+        config.noiseConfig.tanFactor, config.noiseConfig.mountainBonus,
+        config.considerClimate, config.climateEffects, config.considerTrees,
+        config.treeEffects, climate);
   }
 
   return resPrev;

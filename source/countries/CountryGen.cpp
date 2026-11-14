@@ -25,8 +25,7 @@ void generateCountries(
     std::function<std::shared_ptr<Country>()> factory, int numCountries,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData) {
+    Arda::Names::NameData &nData) {
   if (numCountries <= 0)
     throw std::invalid_argument("Country count must be positive");
   countries.clear();
@@ -52,8 +51,7 @@ void generateCountries(
 
     countries.emplace(country->tag, country);
   }
-  distributeCountries(generationAge, ardaRegions, countries, ardaProvinces,
-                      civData, nData);
+  distributeCountries(generationAge, ardaRegions, countries, nData);
   // remove all countries without regions
   std::erase_if(countries, [](const auto &entry) {
     return entry.second->ownedRegions.empty();
@@ -64,8 +62,7 @@ void distributeCountries(
     const Arda::Utils::GenerationAge &generationAge,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData) {
+    Arda::Names::NameData &nData) {
 
   auto &config = Fwg::Cfg::Values();
 
@@ -78,7 +75,7 @@ void distributeCountries(
       break;
     if (startRegion->assigned || startRegion->isSea() || startRegion->isLake())
       continue;
-    country->assignRegions(6, ardaRegions, startRegion, ardaProvinces);
+    country->assignRegions(6, ardaRegions, startRegion);
     if (!country->ownedRegions.size())
       continue;
     // get the dominant culture in the country by iterating over all regions
@@ -186,11 +183,8 @@ void evaluateCountryNeighbours(
 }
 
 void loadCountriesFromText(
-    const Arda::Utils::GenerationAge &generationAge,
     std::function<std::shared_ptr<Country>()> factory,
-    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData,
     const std::string &countryMappings) {
 
   int counter = 0;
@@ -292,7 +286,6 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
                    std::function<std::shared_ptr<Country>()> factory,
                    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
                    std::map<std::string, std::shared_ptr<Country>> &countries,
-                   Civilization::CivilizationData &civData,
                    Arda::Names::NameData &nData,
                    const Fwg::Gfx::Image &inputImage) {
   if (!inputImage.size() || inputImage.width() != Fwg::Cfg::Values().width ||

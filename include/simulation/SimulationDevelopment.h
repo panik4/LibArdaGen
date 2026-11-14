@@ -12,11 +12,9 @@ assessAdministration(Year year, const Configuration &configuration,
                      const detail::NormalizedInput &normalized,
                      const State &state);
 
-void updateSuperRegionPhases(Year year, Year nextYear,
-                             const Configuration &configuration, State &state,
-                             const detail::AppendEvent &append);
-void updateRegionalPhases(Year year, Year nextYear,
-                          const Configuration &configuration,
+void updateSuperRegionPhases(Year nextYear, const Configuration &configuration,
+                             State &state, const detail::AppendEvent &append);
+void updateRegionalPhases(Year nextYear,
                           const detail::NormalizedInput &normalized,
                           const detail::AppendEvent &append);
 void updateProvinceGrowth(Year nextYear, double centuries,

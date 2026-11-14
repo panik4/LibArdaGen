@@ -132,7 +132,7 @@ void writeTGA_Paradox_B32(const std::string &path, int width, int height,
 }
 
 void writeTGA(const int width, const int height, std::vector<uint8_t> pixelData,
-              const std::string &path, bool flipVertically) {
+              const std::string &path) {
   // if (pixelData.size() != width * height * 4)
   //   throw std::runtime_error("Invalid pixelData size");
 

@@ -60,17 +60,16 @@ public:
 
   std::set<std::shared_ptr<Country>> neighbourCountries;
   // member functions
-  void assignRegions(
-      int maxRegions, std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-      std::shared_ptr<ArdaRegion> startRegion,
-      std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces);
+  void assignRegions(int maxRegions,
+                     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+                     std::shared_ptr<ArdaRegion> startRegion);
   void addRegion(std::shared_ptr<ArdaRegion> region);
   void removeRegion(std::shared_ptr<ArdaRegion> region);
   void selectCapital();
   // operators
   bool operator<(const Country &right) const { return ID < right.ID; };
   void evaluateProvinces();
-  int getTotalPopulation() const;
+  double getTotalPopulation() const;
   void evaluateTechnologyLevel();
   void evaluateProperties();
 

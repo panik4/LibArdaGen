@@ -74,15 +74,14 @@ void simulateYears(const Configuration &configuration,
                   configuration.superRegionCycleYears <=
               (year - configuration.startYear) /
                   configuration.superRegionCycleYears))
-      development::updateSuperRegionPhases(year, nextYear, configuration,
-                                           run.state, run.append);
+      development::updateSuperRegionPhases(nextYear, configuration, run.state,
+                                           run.append);
     if (!(configuration.regionPhaseDurationYears <= 0 ||
           (nextYear - configuration.startYear) /
                   configuration.regionPhaseDurationYears <=
               (year - configuration.startYear) /
                   configuration.regionPhaseDurationYears))
-      development::updateRegionalPhases(year, nextYear, configuration,
-                                        run.normalized, run.append);
+      development::updateRegionalPhases(nextYear, run.normalized, run.append);
     development::updateProvinceGrowth(
         nextYear, centuries, configuration, run.normalized, run.state,
         run.growthPotential, run.baseCapacity, run.append);

@@ -1,4 +1,5 @@
 #include "language/MarkovNameGenerator.h"
+#include "utils/ContainerUtils.h"
 #include <utility>
 
 MarkovNameGenerator::MarkovNameGenerator(int order, int seed)
@@ -29,7 +30,8 @@ char MarkovNameGenerator::getNextChar(const std::string &key) {
     return '$'; // fallback: end of name
 
   const auto &possibilities = it->second;
-  std::uniform_int_distribution<> dist(0, possibilities.size() - 1);
+  std::uniform_int_distribution<> dist(
+      0, Fwg::Utils::Containers::checkedSizeToInt(possibilities.size() - 1));
   return possibilities[dist(rng)];
 }
 
@@ -38,7 +40,8 @@ std::string MarkovNameGenerator::generate(int minLength, int maxLength) {
       maxLength < order || starters.empty())
     return {};
 
-  std::uniform_int_distribution<> startDist(0, starters.size() - 1);
+  std::uniform_int_distribution<> startDist(
+      0, Fwg::Utils::Containers::checkedSizeToInt(starters.size() - 1));
   for (int attempt = 0; attempt < 100; ++attempt) {
     std::string key = starters[startDist(rng)];
     std::string result = key;

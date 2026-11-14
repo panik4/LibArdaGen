@@ -1,4 +1,5 @@
 #include "civilisation/CivilizationGeneration.h"
+#include "utils/ContainerUtils.h"
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
@@ -20,8 +21,7 @@ void generateCultureData(
     CivilizationData &civData,
     std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
     std::vector<std::shared_ptr<Arda::ArdaRegion>> &regions,
-    std::vector<std::shared_ptr<ArdaContinent>> &continents,
-    std::vector<std::shared_ptr<SuperRegion>> &superRegions) {
+    std::vector<std::shared_ptr<ArdaContinent>> &continents) {
   generateReligions(civData, ardaProvinces);
   generateCultures(civData, ardaProvinces);
   Arda::Gfx::displayCultureGroups(ardaProvinces);
@@ -146,7 +146,7 @@ void generateFullCivilisationData(
   // generateCultureData(civData, ardaProvinces, regions, continents,
   //                     superRegions);
 
-  deriveDevelopment(simulationExport, ardaProvinces, regions, continents);
+  deriveDevelopment(simulationExport, ardaProvinces, regions);
   derivePopulation(simulationExport, civData, ardaProvinces, regions,
                    continents, targetWorldPopulation);
   generateEconomyData(civData, ardaProvinces, regions, continents,
@@ -178,8 +178,7 @@ void postProcessDevelopment(
 void loadDevelopment(
     const Fwg::Gfx::Image &developmentMap,
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
-    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-    const std::vector<std::shared_ptr<ArdaContinent>> &continents) {
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions) {
 
   for (auto &prov : provinces) {
     if (prov->isLand() && !prov->topographyTypes.count(
@@ -193,7 +192,6 @@ void loadDevelopment(
 }
 
 void generateDevelopment(
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
     const CivilizationConfig &civilizationConfig,
@@ -213,7 +211,7 @@ void generateDevelopment(
   noiseGenerator.SetFractalType(FastNoiseLite::FractalType_PingPong);
   // sparse trees means more frequent, but smaller patches
   noiseGenerator.SetSeed(context.seed);
-  noiseGenerator.SetFrequency(0.02 / context.sizeFactor);
+  noiseGenerator.SetFrequency(static_cast<float>(0.02 / context.sizeFactor));
   auto developmentNoise = Fwg::Noise::genNoise(noiseGenerator, height, width,
                                                0.0, 0.0, 0.0, 0.2, 0.0, false);
   for (auto &continent : continents) {
@@ -256,8 +254,7 @@ void generateDevelopment(
 void deriveDevelopment(
     Simulation::SimulationExport simulationExport,
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
-    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-    const std::vector<std::shared_ptr<ArdaContinent>> &continents) {
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions) {
   for (const auto &province : provinces) {
     if (!province)
       continue;
@@ -541,14 +538,14 @@ void generateCultures(
     cult->centerOfCulture = centerProv;
 
     // find closest group center
-    float bestDist = 100000.0f;
+    double bestDist = 100000.0;
     std::shared_ptr<CultureGroup> bestGroup = nullptr;
 
     for (auto &group : civData.cultureGroups) {
 
       auto groupCenter = group->getCenter();
-      float d = Fwg::getPositionDistance(groupCenter->position,
-                                         centerProv->position, config.width);
+      const double d = Fwg::getPositionDistance(
+          groupCenter->position, centerProv->position, config.width);
 
       if (d < bestDist) {
         bestDist = d;
@@ -573,15 +570,15 @@ void generateCultures(
     if (prov->isSea() || prov->isLake())
       continue;
 
-    float bestDist = 100000.0f;
+    double bestDist = 100000.0;
     std::shared_ptr<Culture> bestCulture = nullptr;
 
     for (auto &cult : civData.cultures) {
 
       const auto cultureCenter = cult->centerOfCulture;
 
-      float d = Fwg::getPositionDistance(cultureCenter->position,
-                                         prov->position, config.width);
+      const double d = Fwg::getPositionDistance(cultureCenter->position,
+                                                prov->position, config.width);
 
       if (d < bestDist) {
         bestDist = d;
@@ -721,7 +718,9 @@ void distributeLanguages(CivilizationData &civData) {
   for (auto &cultureGroup : civData.cultureGroups) {
     auto languageGroup = std::make_shared<Arda::LanguageGroup>(
         languageGenerator.generateLanguageGroup(
-            cultureGroup->getCultures().size(), {}, RandNum::getRandom<int>()));
+            Fwg::Utils::Containers::checkedSizeToInt(
+                cultureGroup->getCultures().size()),
+            {}, RandNum::getRandom<int>()));
     civData.languageGroups.push_back(languageGroup);
     cultureGroup->setLanguageGroup(languageGroup);
   }
@@ -771,11 +770,11 @@ void nameRegions(std::vector<std::shared_ptr<ArdaRegion>> &regions) {
   }
 }
 void nameSuperRegions(
-    std::vector<std::shared_ptr<SuperRegion>> &superRegion,
+    std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<Arda::ArdaRegion>> &ardaRegions) {
   // take all regions and name them by taking their dominant cultures language
   // and generating a name
-  for (auto &superRegion : superRegion) {
+  for (auto &superRegion : superRegions) {
     // first find a reference region: check if any of our owned region has a
     // primary culture
     std::shared_ptr<Arda::ArdaRegion> namegivingRegion;
@@ -786,7 +785,7 @@ void nameSuperRegions(
       }
     }
     if (namegivingRegion == nullptr) {
-      float distance = 100000000.0;
+      double distance = 100000000.0;
       // search all regions, check the closest with a culture that is not null
       for (auto &region : ardaRegions) {
         auto culture = region->getPrimaryCulture();

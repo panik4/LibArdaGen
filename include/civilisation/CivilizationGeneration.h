@@ -28,8 +28,7 @@ void generateCultureData(
     CivilizationData &civData,
     std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
     std::vector<std::shared_ptr<Arda::ArdaRegion>> &regions,
-    std::vector<std::shared_ptr<ArdaContinent>> &continents,
-    std::vector<std::shared_ptr<SuperRegion>> &superRegions);
+    std::vector<std::shared_ptr<ArdaContinent>> &continents);
 void deriveCultureData(
     Simulation::SimulationExport &simulationExport, CivilizationData &civData,
     std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
@@ -61,11 +60,9 @@ void distributeLanguages(CivilizationData &civData);
 void loadDevelopment(
     const Fwg::Gfx::Image &developmentMap,
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
-    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-    const std::vector<std::shared_ptr<ArdaContinent>> &continents);
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions);
 // determine development from habitability, population density and randomness
 void generateDevelopment(
-    const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const std::vector<std::shared_ptr<ArdaContinent>> &continents,
     const CivilizationConfig &config,
@@ -73,8 +70,7 @@ void generateDevelopment(
 void deriveDevelopment(
     Simulation::SimulationExport simulationExport,
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> &provinces,
-    const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-    const std::vector<std::shared_ptr<ArdaContinent>> &continents);
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions);
 void postProcessDevelopment(
     const std::vector<std::shared_ptr<ArdaRegion>> &regions);
 // Returns the eligible density-times-area sum used for normalization.

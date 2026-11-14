@@ -1,4 +1,5 @@
 #include "culture/NameUtils.h"
+#include <cctype>
 namespace Arda::Names {
 
 std::string generateTag(const std::string name,
@@ -11,8 +12,11 @@ std::string generateTag(const std::string name,
       "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"};
 
   do {
-    tag = name.substr(0, std::min<int>(3, name.size()));
-    std::transform(tag.begin(), tag.end(), tag.begin(), ::toupper);
+    tag = name.substr(0, std::min<std::size_t>(3, name.size()));
+    std::transform(tag.begin(), tag.end(), tag.begin(),
+                   [](unsigned char value) {
+                     return static_cast<char>(std::toupper(value));
+                   });
     if (tag.size() < 3)
       tag += Fwg::Utils::Random::selectRandom(letters)[0];
     // if we have a retry, simply replace one of the letters with a random one

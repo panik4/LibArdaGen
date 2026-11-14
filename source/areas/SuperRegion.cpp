@@ -19,7 +19,6 @@ void SuperRegion::removeRegion(std::shared_ptr<ArdaRegion> region) {
 void SuperRegion::setType() {
   bool foundLand = false;
   bool foundSea = false;
-  std::vector<int> pixels;
   for (auto &reg : ardaRegions) {
     for (auto &prov : reg->provinces) {
       if (prov->isSea()) {
@@ -41,20 +40,20 @@ void SuperRegion::setType() {
 }
 // gathers all pixels from all regions in the super region, calculates the
 // weighted position
-bool Arda::SuperRegion::checkPosition(
-    const std::vector<std::shared_ptr<Arda::SuperRegion>> &superRegions) {
+bool Arda::SuperRegion::checkPosition() {
   if (Fwg::Cfg::Values().debugLevel > -1) {
-    std::vector<int> pixels;
+    std::vector<int> regionPixels;
     for (auto &reg : ardaRegions) {
       for (auto &prov : reg->provinces) {
         for (const auto pix : prov->getNonOwningPixelView()) {
-          pixels.push_back(pix);
+          regionPixels.push_back(pix);
         }
       }
     }
     auto &config = Fwg::Cfg::Values();
-    this->position.calcWeightedCenter(pixels, config.width, config.height);
-    if (!this->position.centerPresent(pixels)) {
+    this->position.calcWeightedCenter(regionPixels, config.width,
+                                      config.height);
+    if (!this->position.centerPresent(regionPixels)) {
       Fwg::Utils::Logging::logLine("Warning: Weighted center not inside the "
                                    "pixels of the super region with ID: ",
                                    this->ID + 1,

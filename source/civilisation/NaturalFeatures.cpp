@@ -5,7 +5,6 @@ void detectMarshes(Fwg::Terrain::TerrainData &terrainData,
                    Fwg::Climate::ClimateData &climateData,
                    Arda::Civilization::CivilizationLayer &civLayer,
                    const Fwg::Cfg &config) {
-  const auto &heightMap = terrainData.detailedHeightMap;
   std::vector<float> marshMap(terrainData.landFormIds.size(), 0.0f);
   // for (size_t i = 0; i < terrainData.landFormIds.size(); i++) {
   //   const auto &landForm = terrainData.landFormIds[i];
@@ -39,7 +38,6 @@ std::vector<float>
 detectWastelands(Fwg::Terrain::TerrainData &terrainData,
                  Fwg::Climate::ClimateData &climateData,
                  std::vector<std::shared_ptr<Arda::ArdaRegion>> &ardaRegions,
-                 Arda::Civilization::CivilizationLayer &civLayer,
                  const Fwg::Cfg &config) {
   // sum up factors, such as altitude, climate zone habitability
   std::vector<float> wastelandMap(terrainData.landFormIds.size(), 0.0f);

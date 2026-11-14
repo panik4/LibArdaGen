@@ -12,8 +12,7 @@ Country::Country(std::string tag, int ID, std::string name,
 
 void Country::assignRegions(
     int maxRegions, std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    std::shared_ptr<ArdaRegion> startRegion,
-    std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces) {
+    std::shared_ptr<ArdaRegion> startRegion) {
   if (!startRegion)
     return;
 
@@ -120,7 +119,7 @@ void Country::evaluateProvinces() {
               return a->ID < b->ID;
             });
 }
-int Country::getTotalPopulation() const {
+double Country::getTotalPopulation() const {
   // gather all population factors of the regions
   auto totalPopulation = 0.0;
   for (const auto &region : ownedRegions) {

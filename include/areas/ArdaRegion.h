@@ -58,16 +58,16 @@ public:
   virtual ~ArdaRegion();
 
   // member functions
-  void findLocator(Fwg::Civilization::LocationType locationType, int maxAmount);
+  void findLocator(Fwg::Civilization::LocationType locationType);
 
-  void findPortLocator(int maxAmount = 1);
-  void findCityLocator(int maxAmount = 1);
-  void findMineLocator(int maxAmount = 1);
-  void findFarmLocator(int maxAmount = 1);
-  void findWoodLocator(int maxAmount = 1);
-  void findWaterLocator(int maxAmount = 1);
+  void findPortLocator();
+  void findCityLocator();
+  void findMineLocator();
+  void findFarmLocator();
+  void findWoodLocator();
+  void findWaterLocator();
 
-  void findWaterPortLocator(int maxAmount = 1);
+  void findWaterPortLocator();
 
   std::shared_ptr<Fwg::Civilization::Location>
   getLocation(Fwg::Civilization::LocationType type);

@@ -16,7 +16,7 @@ void writeMipMapDDS(
     bool compress = false,
     gli::format compressedFormat = gli::FORMAT_RGBA_DXT1_UNORM_BLOCK8);
 void writeTGA(const int width, const int height, std::vector<uint8_t> pixelData,
-              const std::string &path, bool flipVertically = true);
+              const std::string &path);
 std::vector<uint8_t> readTGA(const std::string &path);
 std::vector<uint8_t> readDDS(const std::string &path);
 }; // namespace Arda::Gfx::Textures

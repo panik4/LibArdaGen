@@ -158,9 +158,8 @@ bool chance(double probability) {
   return probability > 0.0 && RandNum::getRandom<double>(1.0) < probability;
 }
 
-void updateSuperRegionPhases(Year year, Year nextYear,
-                             const Configuration &configuration, State &state,
-                             const AppendEvent &append) {
+void updateSuperRegionPhases(Year nextYear, const Configuration &configuration,
+                             State &state, const AppendEvent &append) {
   std::vector<SuperRegionId> ordered;
   for (const auto &[id, superRegion] : state.superRegions)
     ordered.push_back(id);
@@ -186,9 +185,7 @@ void updateSuperRegionPhases(Year year, Year nextYear,
   }
 }
 
-void updateRegionalPhases(Year year, Year nextYear,
-                          const Configuration &configuration,
-                          const NormalizedInput &normalized,
+void updateRegionalPhases(Year nextYear, const NormalizedInput &normalized,
                           const AppendEvent &append) {
   for (const auto &[regionId, provinces] : normalized.regions) {
     const auto phase =

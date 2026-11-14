@@ -36,8 +36,7 @@ public:
   void addRegion(std::shared_ptr<ArdaRegion> region);
   void removeRegion(std::shared_ptr<ArdaRegion> region);
   void setType();
-  virtual bool
-  checkPosition(const std::vector<std::shared_ptr<SuperRegion>> &superRegions);
+  virtual bool checkPosition();
   std::vector<Cluster>
   getClusters(const std::vector<std::shared_ptr<ArdaRegion>> &regions);
 

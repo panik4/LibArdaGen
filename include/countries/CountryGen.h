@@ -31,15 +31,13 @@ void generateCountries(
     std::function<std::shared_ptr<Country>()> factory, int numCountries,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData);
+    Arda::Names::NameData &nData);
 
 void distributeCountries(
     const Arda::Utils::GenerationAge &generationAge,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    std::vector<std::shared_ptr<Arda::ArdaProvince>> &ardaProvinces,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData);
+    Arda::Names::NameData &nData);
 // see which country neighbours which
 void evaluateCountryNeighbours(
     std::vector<std::shared_ptr<Fwg::Areas::Region>> &baseRegions,
@@ -48,11 +46,8 @@ void evaluateCountryNeighbours(
     const Fwg::Areas::AreaGenerationContext &areaContext);
 
 void loadCountriesFromText(
-    const Arda::Utils::GenerationAge &generationAge,
     std::function<std::shared_ptr<Country>()> factory,
-    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Civilization::CivilizationData &civData, Arda::Names::NameData &nData,
     const std::string &countryMappings);
 
 // load countries from an image and map them to regions
@@ -60,7 +55,6 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
                    std::function<std::shared_ptr<Country>()> factory,
                    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
                    std::map<std::string, std::shared_ptr<Country>> &countries,
-                   Civilization::CivilizationData &civData,
                    Arda::Names::NameData &nData,
                    const Fwg::Gfx::Image &inputImage);
 void deriveCountries(

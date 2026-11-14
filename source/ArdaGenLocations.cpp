@@ -5,6 +5,7 @@
 #include "language/Language.h"
 #include "rendering/ArdaVisualisation.h"
 #include "rendering/Png.h"
+#include "utils/ArdaPrerequisiteChecker.h"
 #include "utils/Cfg.h"
 #include <map>
 #include <set>
@@ -13,13 +14,6 @@
 #include <utility>
 #include <vector>
 namespace Arda {
-void ArdaGen::invalidateLocationData() {
-  navmeshMap.clear();
-  for (auto &region : ardaData.areaData.regions)
-    region->significantLocations.clear();
-  invalidateGameLocationData();
-}
-
 void ArdaGen::completeLocationUpdate(
     const std::vector<std::shared_ptr<Fwg::Civilization::Location>> &created) {
   using Fwg::Civilization::Location;
@@ -59,74 +53,126 @@ void ArdaGen::completeLocationUpdate(
   Civilization::applyCivilisationTopography(ardaData.civLayer,
                                             ardaData.areaData.provinces);
   refreshTerrain();
-  locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
-  Fwg::Gfx::Png::save(locationMap,
-                      Fwg::Cfg::Values().mapsPath + "world/locations.png");
+  if (hasWorldImageData(Fwg::Cfg::Values())) {
+    locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
+    Fwg::Gfx::Png::save(locationMap,
+                        Fwg::Cfg::Values().mapsPath + "world/locations.png");
+  }
+  setArdaAvailability(&ArdaGenerationState::locations,
+                      Fwg::Availability::Available);
 }
 
 void ArdaGen::clearLocations() {
-  invalidateLocationData();
-  Fwg::Civilization::Locations::clearLocations(areaData.regions);
+  const auto prerequisites = PrerequisiteChecker::canClearLocations(*this);
+  if (!prerequisites.ready()) {
+    prerequisites.logMissing("clearing locations");
+    return;
+  }
+  clearLocationValues();
   completeLocationUpdate({});
 }
 
-void ArdaGen::genLocations() {
+bool ArdaGen::genLocations() {
   Fwg::Utils::Randomisation::resetRandomisation();
-  invalidateLocationData();
-  auto created = Fwg::Civilization::Locations::generateLocations(
-      areaData.regions, terrainData, climateData, provinceMap, areaData,
-      ardaConfig.locationConfig,
-      Fwg::Cfg::Values().civilizationGenerationContext());
-  completeLocationUpdate(created);
+  clearLocationValues();
+  try {
+    const auto prerequisites =
+        PrerequisiteChecker::canGenerateLocations(*this, Fwg::Cfg::Values());
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("generating locations");
+      return false;
+    }
+    auto created = Fwg::Civilization::Locations::generateLocations(
+        areaData.regions, terrainData, climateData, provinceMap, areaData,
+        ardaConfig.locationConfig,
+        Fwg::Cfg::Values().civilizationGenerationContext());
+    completeLocationUpdate(created);
+    return true;
+  } catch (const std::exception &error) {
+    Fwg::Utils::Logging::logLine("Location generation failed: ", error.what());
+    return false;
+  }
 }
 
-void ArdaGen::genLocationType(const Fwg::Civilization::LocationType &type) {
+bool ArdaGen::genLocationType(const Fwg::Civilization::LocationType &type) {
   using Fwg::Civilization::LocationType;
   if (type != LocationType::City && type != LocationType::Farm &&
       type != LocationType::Port && type != LocationType::Mine &&
-      type != LocationType::Forest)
-    throw std::invalid_argument("Unsupported location category");
+      type != LocationType::Forest) {
+    Fwg::Utils::Logging::logLine("Unsupported location category");
+    return false;
+  }
   Fwg::Utils::Randomisation::resetRandomisation();
-  invalidateLocationData();
-  auto created = Fwg::Civilization::Locations::generateLocationCategory(
-      areaData.regions, terrainData, climateData, provinceMap, areaData,
-      ardaConfig.locationConfig, type,
-      Fwg::Cfg::Values().civilizationGenerationContext());
-  completeLocationUpdate(created);
+  clearLocationValues(type);
+  try {
+    const auto prerequisites = PrerequisiteChecker::canGenerateLocationType(
+        *this, Fwg::Cfg::Values(), type);
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("generating location category");
+      return false;
+    }
+    auto created = Fwg::Civilization::Locations::generateLocationCategory(
+        areaData.regions, terrainData, climateData, provinceMap, areaData,
+        ardaConfig.locationConfig, type,
+        Fwg::Cfg::Values().civilizationGenerationContext());
+    completeLocationUpdate(created);
+    return true;
+  } catch (const std::exception &error) {
+    Fwg::Utils::Logging::logLine("Location category generation failed: ",
+                                 error.what());
+    return false;
+  }
 }
 
 bool ArdaGen::loadLocations(const Fwg::Gfx::Image &inputImage) {
-  auto &cfg = Fwg::Cfg::Values();
-  if (inputImage.width() != cfg.width || inputImage.height() != cfg.height ||
-      inputImage.size() != cfg.processingArea ||
-      !cfg.validateResolution(inputImage.width(), inputImage.height()))
+  if (&inputImage == &locationMap) {
+    const auto input = inputImage;
+    return loadLocations(input);
+  }
+  clearLocationValues();
+  try {
+    auto &cfg = Fwg::Cfg::Values();
+    const auto prerequisites = PrerequisiteChecker::canLoadLocations(*this);
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("loading locations");
+      return false;
+    }
+    if (inputImage.width() != cfg.width || inputImage.height() != cfg.height ||
+        inputImage.imageData.size() !=
+            static_cast<size_t>(cfg.processingArea) ||
+        !cfg.validateResolution(inputImage.width(), inputImage.height())) {
+      Fwg::Utils::Logging::logLine("Location import requires mapped areas and "
+                                   "an image matching map dimensions");
+      return false;
+    }
+    using Fwg::Civilization::LocationType;
+    const std::map<std::string, LocationType> colours = {
+        {"urban", LocationType::City},
+        {"agriculture", LocationType::Farm},
+        {"portcity", LocationType::Port},
+        {"mining", LocationType::Mine},
+        {"forestry", LocationType::Forest}};
+    std::map<LocationType, std::vector<int>> masks;
+    for (const auto &[key, type] : colours) {
+      auto &pixels = masks[type];
+      const auto colour = cfg.topographyOverlayColours.at(key);
+      for (int pixel = 0; pixel < inputImage.size(); ++pixel)
+        if (inputImage[pixel] == colour)
+          pixels.push_back(pixel);
+    }
+    std::vector<std::shared_ptr<Fwg::Civilization::Location>> created;
+    for (const auto &[type, pixels] : masks) {
+      auto detected = Fwg::Civilization::Locations::detectLocationsFromPixels(
+          pixels, provinceMap, areaData, areaData.regions, type,
+          cfg.civilizationGenerationContext());
+      created.insert(created.end(), detected.begin(), detected.end());
+    }
+    completeLocationUpdate(created);
+    return true;
+  } catch (const std::exception &error) {
+    Fwg::Utils::Logging::logLine("Location import failed: ", error.what());
     return false;
-  using Fwg::Civilization::LocationType;
-  const std::map<std::string, LocationType> colours = {
-      {"urban", LocationType::City},
-      {"agriculture", LocationType::Farm},
-      {"portcity", LocationType::Port},
-      {"mining", LocationType::Mine},
-      {"forestry", LocationType::Forest}};
-  std::map<LocationType, std::vector<int>> masks;
-  for (const auto &[key, type] : colours) {
-    auto &pixels = masks[type];
-    const auto colour = cfg.topographyOverlayColours.at(key);
-    for (int pixel = 0; pixel < inputImage.size(); ++pixel)
-      if (inputImage[pixel] == colour)
-        pixels.push_back(pixel);
   }
-  invalidateLocationData();
-  Fwg::Civilization::Locations::clearLocations(areaData.regions);
-  std::vector<std::shared_ptr<Fwg::Civilization::Location>> created;
-  for (const auto &[type, pixels] : masks) {
-    auto detected = Fwg::Civilization::Locations::detectLocationsFromPixels(
-        pixels, provinceMap, areaData, areaData.regions, type,
-        cfg.civilizationGenerationContext());
-    created.insert(created.end(), detected.begin(), detected.end());
-  }
-  completeLocationUpdate(created);
-  return true;
 }
 
 void ArdaGen::genNavmesh(

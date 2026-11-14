@@ -193,8 +193,8 @@ void Flag::setPixel(Colour colour, int index) {
     image[index + c] = colour.getBGR()[c];
 }
 std::vector<uint8_t> Flag::getFlag() const { return image; }
-std::vector<uint8_t> Flag::resize(int width, int height) const {
-  return resize(width, height, image, this->width, this->height);
+std::vector<uint8_t> Flag::resize(int targetWidth, int targetHeight) const {
+  return resize(targetWidth, targetHeight, image, width, height);
 }
 std::vector<uint8_t> Flag::resize(int width, int height,
                                   const std::vector<uint8_t> &input,

@@ -44,12 +44,15 @@ std::string Language::capitaliseName(const std::string &word) {
   if (word.empty())
     return word;
   std::string capitalised = word;
-  capitalised[0] = toupper(capitalised[0]);
+  capitalised[0] = static_cast<char>(
+      std::toupper(static_cast<unsigned char>(capitalised[0])));
   for (size_t i = 1; i < capitalised.size(); ++i) {
     if (capitalised[i - 1] == '-' || capitalised[i - 1] == ' ') {
-      capitalised[i] = toupper(capitalised[i]);
+      capitalised[i] = static_cast<char>(
+          std::toupper(static_cast<unsigned char>(capitalised[i])));
     } else {
-      capitalised[i] = tolower(capitalised[i]);
+      capitalised[i] = static_cast<char>(
+          std::tolower(static_cast<unsigned char>(capitalised[i])));
     }
   }
 
@@ -60,9 +63,11 @@ std::string Language::capitalisedWord(const std::string &word) {
   if (word.empty())
     return word;
   std::string capitalised = word;
-  capitalised[0] = toupper(capitalised[0]);
+  capitalised[0] = static_cast<char>(
+      std::toupper(static_cast<unsigned char>(capitalised[0])));
   for (size_t i = 1; i < capitalised.size(); ++i) {
-    capitalised[i] = tolower(capitalised[i]);
+    capitalised[i] = static_cast<char>(
+        std::tolower(static_cast<unsigned char>(capitalised[i])));
   }
   return capitalised;
 }
@@ -72,7 +77,8 @@ std::string Language::lowercaseWord(const std::string &word) {
     return word;
   std::string lowercased = word;
   for (size_t i = 0; i < lowercased.size(); ++i) {
-    lowercased[i] = tolower(lowercased[i]);
+    lowercased[i] = static_cast<char>(
+        std::tolower(static_cast<unsigned char>(lowercased[i])));
   }
   return lowercased;
 }
@@ -132,10 +138,10 @@ std::string Arda::Language::getAdjectiveForm(const std::string &word) {
   return word /* + Fwg::Utils::Random::selectRandom(adjectiveEndings)*/;
 }
 std::string Arda::Language::generateAreaName(const std::string &trait) {
-  auto name = generateGenericCapitalizedWord();
+  auto areaName = generateGenericCapitalizedWord();
   if (trait == "sea") {
-    name += " Sea";
+    areaName += " Sea";
   }
-  return name;
+  return areaName;
 }
 } // namespace Arda

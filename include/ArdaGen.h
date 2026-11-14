@@ -18,8 +18,11 @@
 #include "flags/Flag.h"
 #include "resources/ResourceGeneration.h"
 #include "simulation/Simulation.h"
+#include "utils/ArdaGenerationState.h"
 #include "utils/ArdaUtils.h"
 #include <map>
+#include <mutex>
+#include <optional>
 namespace Arda {
 
 struct ArdaConfig {
@@ -28,7 +31,7 @@ struct ArdaConfig {
   int numCountries = 100;
   double worldPopulationFactor = 1.0;
   double worldIndustryFactor = 1.0;
-  double resourceFactor = 1.0;
+  float resourceFactor = 1.0;
   float superRegionFactor = 1.0;
   float superRegionMinDistanceFactor = 1.0;
   double targetWorldPopulation = 3'000'000'000;
@@ -65,7 +68,7 @@ struct ArdaStats {
   int totalCoastalProvinces = 0;
   int totalOceanProvinces = 0;
   int totalColonialRegions = 0;
-  std::map<std::string, int> totalResources;
+  std::map<std::string, double> totalResources;
 };
 
 struct ArdaData {
@@ -84,10 +87,42 @@ class ArdaGen : public Fwg::FastWorldGenerator,
                 public std::enable_shared_from_this<ArdaGen> {
 
 private:
+  ArdaGenerationState ardaState;
+  mutable std::mutex ardaStateMutex;
+  void setArdaAvailability(Fwg::Availability ArdaGenerationState::*field,
+                           Fwg::Availability value);
+  void invalidateDevelopment();
+  void invalidatePopulation();
+  void invalidateEconomy();
+  void invalidateCultures();
+  void invalidateNaturalFeatures();
+  bool refreshEconomy();
+  void clearLocationValues(
+      std::optional<Fwg::Civilization::LocationType> type = std::nullopt);
   static void
   resetGeneratedLanguageWords(const Civilization::CivilizationData &civData);
 
 protected:
+  virtual void onCulturesInvalidated() {}
+  void restoreArdaState(const ArdaGenerationState &state);
+  template <class Archive> void saveArdaState(Archive &ar) const {
+    auto state = ardaStateSnapshot();
+    ar & state;
+  }
+  template <class Archive> void loadArdaState(Archive &ar) {
+    ArdaGenerationState state;
+    ar & state;
+    restoreArdaState(state);
+    gatherStatistics();
+  }
+  void onAreasInvalidated() override final;
+  virtual void invalidateGameAreas() {}
+  void environmentDataChanged() override final {
+    onGameEnvironmentInvalidated();
+  }
+  virtual void onGameEnvironmentInvalidated() {}
+  void onProvinceWeatherInvalidated() override final;
+  void onProvinceWeatherRefreshed() override final;
   // Refresh generic classifications before virtual game conversion.
   void refreshTerrain();
   virtual void economyDataChanged() {}
@@ -99,6 +134,16 @@ protected:
       const std::vector<std::shared_ptr<Fwg::Civilization::Location>> &created);
 
 public:
+  ArdaGenerationState ardaStateSnapshot() const;
+  bool hasMappedAreas() const;
+  bool hasDevelopmentData() const;
+  bool hasPopulationData() const;
+  bool hasEconomyData() const;
+  bool hasCultureData() const;
+  bool hasNaturalFeaturesData() const;
+  bool hasLocationData() const;
+  bool hasSimulationData() const;
+  bool hasCivilisationData() const;
   struct FactoryRegistry {
     std::function<std::shared_ptr<Arda::SuperRegion>()> superRegionFactory;
     std::function<std::shared_ptr<Arda::Country>()> countryFactory;
@@ -123,28 +168,32 @@ public:
   ~ArdaGen();
   /* member functions*/
 
-  void genNaturalFeatures();
+  bool genNaturalFeatures();
   // Replace marsh/wasteland input while preserving locations and demographics.
   bool loadNaturalFeatures(Fwg::Cfg &config,
                            const Fwg::Gfx::Image &inputFeatures);
+  bool loadNaturalFeatures(Fwg::Cfg &config, const std::string &path);
+  bool loadPopulation(Fwg::Cfg &config, const std::string &path);
+  bool loadCultures(const std::string &path);
+  bool loadLocations(const std::string &path);
   bool loadDevelopment(Fwg::Cfg &config, const std::string &path);
   bool genDevelopment(Fwg::Cfg &config);
-  bool deriveDevelopment(Fwg::Cfg &config);
+  bool deriveDevelopment();
   bool loadPopulation(Fwg::Cfg &config, const Fwg::Gfx::Image &inputPop);
-  bool genPopulation(Fwg::Cfg &config);
-  bool derivePopulation(Fwg::Cfg &config);
-  void genEconomyData();
+  bool genPopulation();
+  bool derivePopulation();
+  bool genEconomyData();
   void setRegionPopulation(const std::shared_ptr<ArdaRegion> &region,
                            double population);
-  void genCultureData();
+  bool genCultureData();
   bool loadCultures(const Fwg::Gfx::Image &inputImage);
   bool saveCultureGroupState(const std::string &path) const;
   bool loadCultureGroupState(const std::string &path);
-  void deriveCultureData();
-  void genCivilisationData();
+  bool deriveCultureData();
+  bool genCivilisationData();
   void clearLocations();
-  void genLocationType(const Fwg::Civilization::LocationType &type);
-  void genLocations();
+  bool genLocationType(const Fwg::Civilization::LocationType &type);
+  bool genLocations();
   bool loadLocations(const Fwg::Gfx::Image &inputImage);
   void
   genNavmesh(const std::vector<Fwg::Civilization::Locations::AreaLocationSet>
@@ -187,7 +236,7 @@ public:
   // map base provinces to generic game regions
   void mapProvinces();
   void totalResourceVal(const std::vector<float> &resPrev,
-                        float resourceModifier,
+                        double resourceModifier,
                         const Arda::Utils::ResConfig &resourceConfig);
   virtual void gatherStatistics();
   // calculate how strong each country is
@@ -199,8 +248,8 @@ public:
   virtual void writeImages();
 
   // Serialisation
-  void save(const std::string &path) override;
-  void load(const std::string &path) override;
+  void save(const std::string &path, const Fwg::Cfg &config) override;
+  void load(const std::string &path, Fwg::Cfg &config) override;
 
 }; // namespace Arda
 } // namespace Arda

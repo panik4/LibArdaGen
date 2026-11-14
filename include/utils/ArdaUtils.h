@@ -51,16 +51,16 @@ static NoiseConfig agriNoise{0.05, 0.0, 0.0, 0.0};
 struct ResConfig {
   std::string name;
   bool capped;
-  double resourcePrevalence;
+  float resourcePrevalence;
   bool random = false;
   NoiseConfig noiseConfig;
   bool considerClimate = false;
-  std::map<Fwg::Climate::Detail::ClimateClassId, double> climateEffects;
+  std::map<Fwg::Climate::Detail::ClimateClassId, float> climateEffects;
   bool considerTrees = false;
-  std::map<Fwg::Climate::Detail::ForestType, double> treeEffects;
+  std::map<Fwg::Climate::Detail::ForestType, float> treeEffects;
   bool considerSea = false;
-  double oceanFactor = 0.0;
-  double lakeFactor = 0.0;
+  float oceanFactor = 0.0;
+  float lakeFactor = 0.0;
 };
 
 struct Resource {

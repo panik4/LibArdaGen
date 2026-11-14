@@ -196,8 +196,7 @@ Fwg::Gfx::Image displayConnections(
 }
 
 Fwg::Gfx::Image
-displayWorldOverlayMap(const Fwg::Climate::ClimateData &climateData,
-                       const Fwg::Gfx::Image &worldMap,
+displayWorldOverlayMap(const Fwg::Gfx::Image &worldMap,
                        const Arda::Civilization::CivilizationLayer &civLayer,
                        const Arda::Civilization::CivilizationConfig &config,
                        const Fwg::Gfx::Colour &wastelandColour) {
@@ -217,14 +216,13 @@ displayWorldOverlayMap(const Fwg::Climate::ClimateData &climateData,
 }
 
 Fwg::Gfx::Image generateStrategicRegionTemplate(
-    const std::vector<std::shared_ptr<Fwg::Areas::Province>> &provinces,
     const std::vector<std::shared_ptr<Fwg::Areas::Region>> &regions) {
   const auto &cfg = Fwg::Cfg::Values();
   Fwg::Gfx::Image resultImage(cfg.width, cfg.height, 24);
   const Fwg::Areas::AreaGenerationContext areaContext(
       cfg.areaConfig, cfg.width, cfg.height, cfg.baseArea,
       cfg.terrainConfig.landPercentage);
-  Fwg::Gfx::regionMap(regions, provinces, resultImage, areaContext);
+  Fwg::Gfx::regionMap(regions, resultImage, areaContext);
   Fwg::Gfx::applyAreaBorders(resultImage, regions, {255, 255, 255});
 
   Fwg::Gfx::Png::save(

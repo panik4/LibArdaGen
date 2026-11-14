@@ -7,10 +7,9 @@ ArdaRegion::ArdaRegion(const std::shared_ptr<Fwg::Areas::Region> &baseRegion)
     : Fwg::Areas::Region(*baseRegion), assigned(false), totalPopulation{-1} {}
 
 ArdaRegion::~ArdaRegion() {}
-void ArdaRegion::findLocator(Fwg::Civilization::LocationType locationType,
-                             int maxAmount) {
+void ArdaRegion::findLocator(Fwg::Civilization::LocationType locationType) {
   std::shared_ptr<Fwg::Civilization::Location> addLocation;
-  int maxPixels = 0;
+  std::size_t maxPixels = 0;
   for (auto &location : locations) {
     if (location->type == locationType) {
       if (location->pixels.size() > maxPixels) {
@@ -27,29 +26,29 @@ void ArdaRegion::findLocator(Fwg::Civilization::LocationType locationType,
   }
 }
 
-void ArdaRegion::findPortLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::Port, maxAmount);
+void ArdaRegion::findPortLocator() {
+  findLocator(Fwg::Civilization::LocationType::Port);
 }
 
-void ArdaRegion::findCityLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::City, maxAmount);
+void ArdaRegion::findCityLocator() {
+  findLocator(Fwg::Civilization::LocationType::City);
 }
-void ArdaRegion::findMineLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::Mine, maxAmount);
-}
-
-void ArdaRegion::findFarmLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::Farm, maxAmount);
+void ArdaRegion::findMineLocator() {
+  findLocator(Fwg::Civilization::LocationType::Mine);
 }
 
-void ArdaRegion::findWoodLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::Forest, maxAmount);
+void ArdaRegion::findFarmLocator() {
+  findLocator(Fwg::Civilization::LocationType::Farm);
 }
-void ArdaRegion::findWaterLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::WaterNode, maxAmount);
+
+void ArdaRegion::findWoodLocator() {
+  findLocator(Fwg::Civilization::LocationType::Forest);
 }
-void ArdaRegion::findWaterPortLocator(int maxAmount) {
-  findLocator(Fwg::Civilization::LocationType::WaterPort, maxAmount);
+void ArdaRegion::findWaterLocator() {
+  findLocator(Fwg::Civilization::LocationType::WaterNode);
+}
+void ArdaRegion::findWaterPortLocator() {
+  findLocator(Fwg::Civilization::LocationType::WaterPort);
 }
 std::shared_ptr<Fwg::Civilization::Location>
 ArdaRegion::getLocation(Fwg::Civilization::LocationType type) {
@@ -84,11 +83,10 @@ void ArdaRegion::importLine(const std::vector<std::string> & /*tokens*/) {}
 std::map<std::shared_ptr<Arda::Culture>, double>
 ArdaRegion::gatherCultures() const {
   std::map<std::shared_ptr<Arda::Culture>, double> cultures;
-  for (auto &ardaProvinces : ardaProvinces) {
-    auto provinceCultures = ardaProvinces->cultures;
+  for (auto &province : ardaProvinces) {
+    auto provinceCultures = province->cultures;
     for (const auto &[culture, share] : provinceCultures) {
-      cultures[culture] +=
-          share * static_cast<double>(ardaProvinces->population);
+      cultures[culture] += share * static_cast<double>(province->population);
     }
   }
   return cultures;
@@ -96,11 +94,10 @@ ArdaRegion::gatherCultures() const {
 std::map<std::shared_ptr<Arda::Religion>, double>
 ArdaRegion::gatherReligions() const {
   std::map<std::shared_ptr<Arda::Religion>, double> religions;
-  for (auto &ardaProvinces : ardaProvinces) {
-    auto provinceReligions = ardaProvinces->religions;
+  for (auto &province : ardaProvinces) {
+    auto provinceReligions = province->religions;
     for (const auto &[religion, share] : provinceReligions) {
-      religions[religion] +=
-          share * static_cast<double>(ardaProvinces->population);
+      religions[religion] += share * static_cast<double>(province->population);
     }
   }
   return religions;
