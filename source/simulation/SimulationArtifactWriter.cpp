@@ -1,4 +1,5 @@
 #include "simulation/SimulationArtifactWriter.h"
+#include "rendering/ArdaVisualisation.h"
 
 #include "rendering/Png.h"
 #include "simulation/SimulationArtifacts.h"
@@ -321,7 +322,7 @@ void writeTimestepMaps(const State &state,
                        const std::filesystem::path &developmentDirectory,
                        const std::filesystem::path &populationDirectory,
                        ArtifactPaths &paths, size_t index) {
-  auto frame = baseMap;
+  auto frame = Arda::Gfx::displayPolities(state, normalized.provinces, baseMap);
   auto developmentFrame = baseMap;
   auto populationFrame = baseMap;
   auto cultureFrame = baseMap;
@@ -359,8 +360,6 @@ void writeTimestepMaps(const State &state,
             ? Fwg::Gfx::Colour{0, 0, 0}
             : state.religions.at(provinceState->religion).colour;
     for (const auto pixel : province->pixels) {
-      if (pixel >= 0 && static_cast<std::size_t>(pixel) < frame.size())
-        frame.setColourAtIndex(pixel, owner->colour);
       developmentFrame.setColourAtIndex(
           pixel, {development, development, development});
       populationFrame.setColourAtIndex(pixel,

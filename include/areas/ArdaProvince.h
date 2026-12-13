@@ -35,6 +35,7 @@ public:
   std::string owner;
   std::string terrainType;
   std::set<Civilization::TopographyType> topographyTypes;
+  Civilization::VegetationSummary effectiveVegetation;
   double populationDensity = 0.0;
   double worldPopulationShare = 0.0;
   double population = 0;

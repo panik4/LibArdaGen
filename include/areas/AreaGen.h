@@ -9,18 +9,20 @@ namespace Arda::Areas {
 // Outside centroids are reported as warnings, not structural failures.
 bool refreshStrategicRegions(
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
-    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions);
+    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+    bool ignoreValidationFailures = false);
 bool loadStrategicRegions(
     const Fwg::Gfx::Image &inputImage,
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const Fwg::Terrain::TerrainData &terrainData);
+    const Fwg::Terrain::TerrainData &terrainData,
+    bool ignoreValidationFailures = false);
 bool generateStrategicRegions(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const float &superRegionFactor);
+    const float &superRegionFactor, bool ignoreValidationFailures = false);
 void saveRegions(std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
                  const std::string &mappingPath,
                  const Fwg::Gfx::Image &regionImage);

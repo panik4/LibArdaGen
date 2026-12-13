@@ -2,10 +2,47 @@
 #include "areas/ArdaProvince.h"
 #include "areas/ArdaRegion.h"
 #include "civilization/Location.h"
+#include "climate/Vegetation.h"
+#include "utils/Cfg.h"
 #include <map>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace Arda::Civilization {
+std::vector<uint8_t> forestCoverageMask(const CivilizationLayer &layer,
+                                        int size) {
+  if (size <= 0 || layer.tiles.size() > static_cast<size_t>(size))
+    throw std::invalid_argument("Forest layer does not match map dimensions");
+  if (layer.effectiveCanopy.empty())
+    return std::vector<uint8_t>(size);
+  if (layer.effectiveCanopy.size() != static_cast<size_t>(size))
+    throw std::invalid_argument("Effective canopy dimensions do not match");
+  const auto &config = Fwg::Cfg::Values();
+  return Fwg::Climate::forestMask(layer.effectiveCanopy, config.climateConfig,
+                                  config.climateGenerationContext());
+}
+void refreshForestCoverage(CivilizationLayer &layer,
+                           const std::vector<float> &naturalCoverage) {
+  layer.clearVegetation();
+  layer.effectiveCanopy = naturalCoverage;
+  for (size_t pixel = 0; pixel < naturalCoverage.size(); ++pixel) {
+    float &cover = layer.effectiveCanopy[pixel];
+    if (!std::isfinite(cover) || cover < 0 || cover > 1)
+      throw std::invalid_argument("Invalid natural canopy");
+    bool suppressed = false;
+    for (const auto type : {TopographyType::CITY, TopographyType::PORTCITY,
+                            TopographyType::FARMLAND, TopographyType::MINE,
+                            TopographyType::FORESTRY})
+      suppressed |= layer.has(static_cast<int>(pixel), type);
+    if (suppressed)
+      cover = 0;
+    else if (layer.has(static_cast<int>(pixel), TopographyType::MARSH))
+      cover *= 0.8f;
+    layer.set(static_cast<int>(pixel),
+              vegetationTypes[static_cast<size_t>(
+                  Fwg::Climate::vegetationStructure(cover))]);
+  }
+}
 void updateTopographyClassifications(
     const CivilizationLayer &civLayer,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions) {
@@ -24,9 +61,32 @@ void updateTopographyClassifications(
       {TopographyType::FARMLAND, 0.50, 0.50},
       {TopographyType::MINE, 0.00, 0.00},
       {TopographyType::FORESTRY, 0.00, 0.00},
+      {TopographyType::OPEN_VEGETATION, 0.50, 0.50},
+      {TopographyType::OPEN_WOODLAND, 0.50, 0.50},
+      {TopographyType::WOODLAND, 0.50, 0.50},
+      {TopographyType::CLOSED_FOREST, 0.50, 0.50},
   };
 
   for (const auto &region : regions) {
+    const auto summarize = [&](auto &area) {
+      area.effectiveVegetation = {};
+      const auto pixels = area.getNonOwningPixelView();
+      if (civLayer.effectiveCanopy.empty() || pixels.empty())
+        return;
+      for (int pixel : pixels) {
+        const float cover =
+            civLayer.effectiveCanopy.at(static_cast<size_t>(pixel));
+        area.effectiveVegetation.meanCanopy += cover;
+        area.effectiveVegetation.shares[static_cast<size_t>(
+            Fwg::Climate::vegetationStructure(cover))] += 1;
+      }
+      area.effectiveVegetation.meanCanopy /= pixels.size();
+      for (auto &share : area.effectiveVegetation.shares)
+        share /= pixels.size();
+    };
+    summarize(*region);
+    for (const auto &province : region->ardaProvinces)
+      summarize(*province);
     for (const auto &topoDef : topoDefs)
       region->topographyTypes.erase(topoDef.type);
     for (const auto &province : region->ardaProvinces) {

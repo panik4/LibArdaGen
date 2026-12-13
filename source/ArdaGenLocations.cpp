@@ -54,7 +54,9 @@ void ArdaGen::completeLocationUpdate(
                                             ardaData.areaData.provinces);
   refreshTerrain();
   if (hasWorldImageData(Fwg::Cfg::Values())) {
-    locationMap = Arda::Gfx::displayLocations(areaData.regions, worldMap);
+    locationMap = Arda::Gfx::displayLocations(
+        areaData.regions,
+        Arda::Gfx::displayWorldMap(*this, Fwg::Cfg::Values()));
     Fwg::Gfx::Png::save(locationMap,
                         Fwg::Cfg::Values().mapsPath + "world/locations.png");
   }
@@ -87,6 +89,8 @@ bool ArdaGen::genLocations() {
         ardaConfig.locationConfig,
         Fwg::Cfg::Values().civilizationGenerationContext());
     completeLocationUpdate(created);
+    if (imageProgress && locationMap.size())
+      imageProgress(locationMap, {});
     return true;
   } catch (const std::exception &error) {
     Fwg::Utils::Logging::logLine("Location generation failed: ", error.what());
@@ -177,31 +181,27 @@ bool ArdaGen::loadLocations(const Fwg::Gfx::Image &inputImage) {
 
 void ArdaGen::genNavmesh(
     const std::vector<Fwg::Civilization::Locations::AreaLocationSet> &inputSet,
-    const std::vector<std::shared_ptr<Fwg::Areas::Area>>
-        &inputNavigationAreas) {
+    const std::vector<std::shared_ptr<Fwg::Areas::Area>> &inputNavigationAreas,
+    Fwg::Civilization::Locations::NetworkEnrichment enrichment) {
   Fwg::Utils::Randomisation::resetRandomisation();
   // no input means we default to all locations in a region
-  if (inputSet.size() == 0) {
+  std::vector<Fwg::Civilization::Locations::AreaLocationSet> defaultInputSet;
+  if (inputSet.empty()) {
     Fwg::Civilization::Locations::ensureWaterNodes(
         areaData.regions, terrainData,
         Fwg::Cfg::Values().civilizationGenerationContext());
-    std::vector<Fwg::Civilization::Locations::AreaLocationSet> defaultInputSet;
-    for (auto &region : areaData.regions) {
+    defaultInputSet.reserve(areaData.regions.size());
+    for (const auto &region : areaData.regions) {
       Fwg::Civilization::Locations::AreaLocationSet regionLocationSet;
       regionLocationSet.area = region;
-      for (auto &location : region->locations) {
-        regionLocationSet.locations.push_back(location);
-      }
-      defaultInputSet.push_back(regionLocationSet);
+      regionLocationSet.locations = region->locations;
+      defaultInputSet.push_back(std::move(regionLocationSet));
     }
-    Fwg::Civilization::Locations::generateConnections(
-        defaultInputSet, terrainData, climateData, inputNavigationAreas,
-        Fwg::Cfg::Values().civilizationGenerationContext());
-  } else {
-    Fwg::Civilization::Locations::generateConnections(
-        inputSet, terrainData, climateData, inputNavigationAreas,
-        Fwg::Cfg::Values().civilizationGenerationContext());
   }
+  const auto &locations = inputSet.empty() ? defaultInputSet : inputSet;
+  Fwg::Civilization::Locations::generateConnections(
+      locations, terrainData, climateData, inputNavigationAreas,
+      Fwg::Cfg::Values().civilizationGenerationContext(), enrichment);
   // navmeshMap = Fwg::Gfx::displayConnections(areaData.regions, locationMap);
 }
 } // namespace Arda

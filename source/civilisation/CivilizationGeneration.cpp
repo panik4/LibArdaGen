@@ -699,16 +699,6 @@ bool loadCulturesFromImage(
   return true;
 }
 
-void generateLanguageGroup(std::shared_ptr<CultureGroup> &cultureGroup) {
-
-  //// now generate at least as many languages as we have cultures
-  // cultureGroup->getLanguageGroup()->generate(cultureGroup->getCultures().size(),
-  //                                            Fwg::Cfg::Values().resourcePath
-  //                                            +
-  //                                                "/names/languageGroups/");
-  //  languageGroup->generate(cultureGroup->getCultures().size());
-}
-
 void distributeLanguages(CivilizationData &civData) {
   LanguageGenerator languageGenerator(Fwg::Cfg::Values().resourcePath +
                                       "/names/languageGroups/");

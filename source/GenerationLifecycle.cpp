@@ -1,5 +1,6 @@
 #include "ArdaGen.h"
 #include "civilisation/Topography.h"
+#include "climate/Vegetation.h"
 #include <algorithm>
 
 namespace Arda {
@@ -25,8 +26,7 @@ void ArdaGen::clearLocationValues(
     }
   Civilization::applyCivilisationTopography(ardaData.civLayer,
                                             ardaData.areaData.provinces);
-  Civilization::updateTopographyClassifications(ardaData.civLayer,
-                                                ardaData.areaData.regions);
+  refreshForestCoverage(Fwg::Cfg::Values());
   invalidateEconomy();
 }
 void ArdaGen::invalidateLocationData() {
@@ -43,49 +43,6 @@ void ArdaGen::invalidateLocationData() {
     if (region)
       region->significantLocations.clear();
   invalidateGameLocationData();
-}
-bool ArdaGen::loadPopulation(Fwg::Cfg &config, const std::string &path) {
-  invalidatePopulation();
-  try {
-    return loadPopulation(config, Fwg::IO::Reader::readGenericImage(
-                                      path, config.imageReadContext()));
-  } catch (const std::exception &error) {
-    Fwg::Utils::Logging::logLine("Population import failed: ", error.what());
-    return false;
-  }
-}
-bool ArdaGen::loadNaturalFeatures(Fwg::Cfg &config, const std::string &path) {
-  invalidateNaturalFeatures();
-  try {
-    return loadNaturalFeatures(config, Fwg::IO::Reader::readGenericImage(
-                                           path, config.imageReadContext()));
-  } catch (const std::exception &error) {
-    Fwg::Utils::Logging::logLine("Natural feature import failed: ",
-                                 error.what());
-    return false;
-  }
-}
-bool ArdaGen::loadCultures(const std::string &path) {
-  invalidateCultures();
-  const auto &config = Fwg::Cfg::Values();
-  try {
-    return loadCultures(
-        Fwg::IO::Reader::readGenericImage(path, config.imageReadContext()));
-  } catch (const std::exception &error) {
-    Fwg::Utils::Logging::logLine("Culture import failed: ", error.what());
-    return false;
-  }
-}
-bool ArdaGen::loadLocations(const std::string &path) {
-  clearLocationValues();
-  const auto &config = Fwg::Cfg::Values();
-  try {
-    return loadLocations(
-        Fwg::IO::Reader::readGenericImage(path, config.imageReadContext()));
-  } catch (const std::exception &error) {
-    Fwg::Utils::Logging::logLine("Location import failed: ", error.what());
-    return false;
-  }
 }
 void ArdaGen::invalidateEconomy() {
   setArdaAvailability(&ArdaGenerationState::economy,
@@ -162,6 +119,7 @@ void ArdaGen::invalidateNaturalFeatures() {
       r->topographyTypes.erase(Civilization::TopographyType::MARSH);
       r->topographyTypes.erase(Civilization::TopographyType::WASTELAND);
     }
+  refreshForestCoverage(Fwg::Cfg::Values());
   invalidateEconomy();
 }
 bool ArdaGen::refreshEconomy() {
@@ -183,6 +141,21 @@ bool ArdaGen::refreshEconomy() {
     return false;
   }
 }
+void ArdaGen::onProvincesGenerated() { mapProvinces(); }
+
+void ArdaGen::onRegionsGenerated() {
+  mapProvinces();
+  mapRegions();
+  refreshForestCoverage(Fwg::Cfg::Values());
+}
+
+void ArdaGen::onContinentsGenerated() {
+  mapProvinces();
+  mapRegions();
+  mapContinents();
+  refreshForestCoverage(Fwg::Cfg::Values());
+}
+
 void ArdaGen::onAreasInvalidated() {
   {
     std::lock_guard lock(ardaStateMutex);
@@ -227,6 +200,9 @@ void ArdaGen::onAreasInvalidated() {
   ardaData.worldEconomicActivity = 0;
   ardaData.areaData = {};
   ardaData.civLayer = {};
+  if (fwgStateSnapshot().forests == Fwg::Availability::Available)
+    Civilization::refreshForestCoverage(ardaData.civLayer,
+                                        climateData.forestDensity);
   ardaStats = {};
   superRegionMap.clear();
   countryMap.clear();

@@ -20,6 +20,7 @@
 #include "simulation/Simulation.h"
 #include "utils/ArdaGenerationState.h"
 #include "utils/ArdaUtils.h"
+#include "utils/PrerequisiteChecker.h"
 #include <map>
 #include <mutex>
 #include <optional>
@@ -109,13 +110,21 @@ protected:
     auto state = ardaStateSnapshot();
     ar & state;
   }
-  template <class Archive> void loadArdaState(Archive &ar) {
+  template <class Archive>
+  void loadArdaState(Archive &ar, const Fwg::Cfg &config) {
     ArdaGenerationState state;
     ar & state;
     restoreArdaState(state);
+    refreshForestCoverage(config);
     gatherStatistics();
   }
   void onAreasInvalidated() override final;
+  void onProvincesGenerated() override final;
+  void onRegionsGenerated() override final;
+  void onContinentsGenerated() override final;
+  void refreshForestCoverage(const Fwg::Cfg &config);
+  void onForestsInvalidated() override final;
+  void onForestsRefreshed(const Fwg::Cfg &config) override final;
   virtual void invalidateGameAreas() {}
   void environmentDataChanged() override final {
     onGameEnvironmentInvalidated();
@@ -150,6 +159,10 @@ public:
   } ardaFactories;
   // to allow text inputs as addition to region image input
   std::string regionMappingPath = "";
+  enum class CivilisationGenerationMode { Direct, Simulation };
+  CivilisationGenerationMode civilisationGenerationMode =
+      CivilisationGenerationMode::Direct;
+  bool ignoreStrategicRegionValidationFailures = false;
   ArdaConfig ardaConfig;
   ArdaStats ardaStats;
   ArdaData ardaData;
@@ -172,11 +185,7 @@ public:
   // Replace marsh/wasteland input while preserving locations and demographics.
   bool loadNaturalFeatures(Fwg::Cfg &config,
                            const Fwg::Gfx::Image &inputFeatures);
-  bool loadNaturalFeatures(Fwg::Cfg &config, const std::string &path);
-  bool loadPopulation(Fwg::Cfg &config, const std::string &path);
-  bool loadCultures(const std::string &path);
-  bool loadLocations(const std::string &path);
-  bool loadDevelopment(Fwg::Cfg &config, const std::string &path);
+  bool loadDevelopment(Fwg::Cfg &config, const Fwg::Gfx::Image &image);
   bool genDevelopment(Fwg::Cfg &config);
   bool deriveDevelopment();
   bool loadPopulation(Fwg::Cfg &config, const Fwg::Gfx::Image &inputPop);
@@ -186,11 +195,19 @@ public:
   void setRegionPopulation(const std::shared_ptr<ArdaRegion> &region,
                            double population);
   bool genCultureData();
+  std::vector<std::string> getLanguageDatasetNames() const;
+  bool
+  replaceCultureGroupLanguage(std::shared_ptr<CultureGroup> group,
+                              const std::vector<std::string> &datasetNames);
   bool loadCultures(const Fwg::Gfx::Image &inputImage);
   bool saveCultureGroupState(const std::string &path) const;
   bool loadCultureGroupState(const std::string &path);
   bool deriveCultureData();
-  bool genCivilisationData();
+  bool genSimulation();
+  bool generateRemaining() override;
+  bool hasCountriesData() const;
+  bool hasStrategicRegionsData() const;
+  bool genCivilisationData(CivilisationGenerationMode mode);
   void clearLocations();
   bool genLocationType(const Fwg::Civilization::LocationType &type);
   bool genLocations();
@@ -199,20 +216,28 @@ public:
   genNavmesh(const std::vector<Fwg::Civilization::Locations::AreaLocationSet>
                  &inputSet,
              const std::vector<std::shared_ptr<Fwg::Areas::Area>>
-                 &inputNavigationAreas);
+                 &inputNavigationAreas,
+             Fwg::Civilization::Locations::NetworkEnrichment enrichment = {});
 
+  void invalidateCountries();
   bool genWastelands(Fwg::Cfg &config);
   bool generateStrategicRegions(
       std::function<std::shared_ptr<SuperRegion>()> factory);
+  void moveRegionToStrategicRegion(std::shared_ptr<ArdaRegion> region,
+                                   std::shared_ptr<SuperRegion> target);
   bool
   loadStrategicRegions(std::function<std::shared_ptr<SuperRegion>()> factory,
-                       const Fwg::Gfx::Image &inputImage);
+                       Fwg::Cfg &config, const std::string &path,
+                       Fwg::Areas::AreaInputType inputMode);
   virtual void generateStateSpecifics();
   void generateCountries(std::function<std::shared_ptr<Country>()> factory);
   void loadCountries(std::function<std::shared_ptr<Country>()> factory,
                      const std::string &path);
-  void loadCountries(std::function<std::shared_ptr<Country>()> factory,
-                     const Fwg::Gfx::Image &inputImage);
+  bool loadCountries(std::function<std::shared_ptr<Country>()> factory,
+                     Fwg::Cfg &config, const std::string &path,
+                     Fwg::Areas::AreaInputType inputMode);
+  virtual Fwg::PrerequisiteResult countryDerivationPrerequisites() const;
+  virtual void deriveCountriesFromSimulation();
   void deriveCountries(std::function<std::shared_ptr<Country>()> factory);
   // print a map showing all countries for debug purposes
   Fwg::Gfx::Image visualiseCountries(Fwg::Gfx::Image &countryBmp,

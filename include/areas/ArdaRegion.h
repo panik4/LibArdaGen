@@ -28,6 +28,7 @@ public:
   std::vector<std::shared_ptr<Country>> cores;
   std::vector<Claim> claims;
   int superRegionID = -1;
+  Civilization::VegetationSummary effectiveVegetation;
   // calculate this for the scenario in general
   double worldPopulationShare = 0.0;
   double averageDevelopment = 0.0;

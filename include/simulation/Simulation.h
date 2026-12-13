@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -1053,7 +1054,9 @@ class HistorySimulation {
 public:
   explicit HistorySimulation(Configuration configuration = {});
 
-  [[nodiscard]] Result runSimulation(const Input &input);
+  using StateProgress = std::function<void(const State &)>;
+  [[nodiscard]] Result runSimulation(const Input &input,
+                                     StateProgress progress = {});
   [[nodiscard]] State reconstruct(const EventStore &events, Year year) const;
   [[nodiscard]] std::vector<ValidationError>
   validate(const State &state, Year year, bool requireWholeRegions) const;

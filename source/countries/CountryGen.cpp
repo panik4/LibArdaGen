@@ -1,4 +1,5 @@
 #include "countries/CountryGen.h"
+#include "countries/CountryPlacement.h"
 #include <set>
 #include <sstream>
 
@@ -28,34 +29,37 @@ void generateCountries(
     Arda::Names::NameData &nData) {
   if (numCountries <= 0)
     throw std::invalid_argument("Country count must be positive");
-  countries.clear();
-  // return state of disallowed tokens to original, as we might have modified it
-  nData.disallowedTokens = nData.originalDisallowedTokens;
-  for (const auto &region : ardaRegions) {
-    if (!region)
-      continue;
-    region->assigned = false;
-    region->owner = nullptr;
-    region->cores.clear();
-    region->claims.clear();
+  const auto capacity = std::count_if(
+      ardaRegions.begin(), ardaRegions.end(), [](const auto &region) {
+        return region && !region->isSea() && !region->isLake() &&
+               !region->topographyTypes.contains(
+                   Civilization::TopographyType::WASTELAND);
+      });
+  if (capacity == 0)
+    throw std::invalid_argument("No eligible land regions for countries");
+  if (capacity < numCountries) {
+    Fwg::Utils::Logging::logLine("Country count capped by eligible regions: ",
+                                 capacity, " (requested ", numCountries, ")");
+    numCountries = static_cast<int>(capacity);
   }
+  std::map<std::string, std::shared_ptr<Country>> nextCountries;
   Fwg::Utils::Logging::logLine("Generating Countries");
 
   for (auto i = 0; i < numCountries; i++) {
     auto country = factory();
     country->ID = i;
+    do {
+      country->colour.randomize();
+    } while (country->colour.isBlack());
     country->tag = std::to_string(i);
     country->name = "DUMMY";
     country->adjective = "";
     country->flag = Gfx::Flag(82, 52, country->ideology);
 
-    countries.emplace(country->tag, country);
+    nextCountries.emplace(country->tag, country);
   }
-  distributeCountries(generationAge, ardaRegions, countries, nData);
-  // remove all countries without regions
-  std::erase_if(countries, [](const auto &entry) {
-    return entry.second->ownedRegions.empty();
-  });
+  distributeCountries(generationAge, ardaRegions, nextCountries, nData);
+  countries.swap(nextCountries);
 }
 
 void distributeCountries(
@@ -64,18 +68,38 @@ void distributeCountries(
     std::map<std::string, std::shared_ptr<Country>> &countries,
     Arda::Names::NameData &nData) {
 
-  auto &config = Fwg::Cfg::Values();
-
   Fwg::Utils::Logging::logLine("Distributing Countries");
+  const auto placement =
+      planCountryPlacement(ardaRegions, static_cast<int>(countries.size()),
+                           Fwg::Cfg::Values().width);
+  nData.disallowedTokens = nData.originalDisallowedTokens;
+  for (const auto &region : ardaRegions) {
+    region->assigned = false;
+    region->owner.reset();
+    region->cores.clear();
+    region->claims.clear();
+    for (const auto &province : region->ardaProvinces)
+      province->owner.clear();
+  }
+  std::vector<std::shared_ptr<Country>> orderedCountries;
+  for (const auto &[tag, country] : countries) {
+    country->ownedRegions.clear();
+    orderedCountries.push_back(country);
+  }
+  std::sort(orderedCountries.begin(), orderedCountries.end(),
+            [](const auto &a, const auto &b) { return a->ID < b->ID; });
+  for (size_t i = 0; i < ardaRegions.size(); ++i) {
+    if (placement[i] < 0)
+      continue;
+    const auto &country = orderedCountries.at(placement[i]);
+    const auto &region = ardaRegions[i];
+    country->addRegion(region);
+    region->owner = country;
+    region->cores.push_back(country);
+    region->claims.push_back({country, ClaimSource::HistoricalOwnership});
+  }
   for (auto &countryEntry : countries) {
     auto &country = countryEntry.second;
-    country->ownedRegions.clear();
-    auto startRegion(findStartRegion(ardaRegions));
-    if (!startRegion)
-      break;
-    if (startRegion->assigned || startRegion->isSea() || startRegion->isLake())
-      continue;
-    country->assignRegions(6, ardaRegions, startRegion);
     if (!country->ownedRegions.size())
       continue;
     // get the dominant culture in the country by iterating over all regions
@@ -96,48 +120,6 @@ void distributeCountries(
       country->tag =
           Arda::Names::generateTag(country->name, nData.disallowedTokens);
     }
-    for (auto &region : country->ownedRegions) {
-      region->owner = country;
-      region->cores.push_back(country);
-      region->claims.push_back({country, ClaimSource::HistoricalOwnership});
-    }
-  }
-  Fwg::Utils::Logging::logLine("Distributing Assigning Regions");
-
-  if (std::any_of(ardaRegions.begin(), ardaRegions.end(),
-                  [](const auto &r) { return r && r->assigned && r->owner; })) {
-    for (auto &ardaRegion : ardaRegions) {
-      if (!ardaRegion->isSea() && !ardaRegion->assigned &&
-          !ardaRegion->isLake() &&
-          !ardaRegion->topographyTypes.count(
-              Arda::Civilization::TopographyType::WASTELAND)) {
-        std::shared_ptr<ArdaRegion> gR;
-        double closest = std::numeric_limits<double>::max();
-        for (const auto &candidate : ardaRegions) {
-          if (!candidate->assigned || !candidate->owner || candidate->isSea() ||
-              candidate->isLake())
-            continue;
-          const double distance = Fwg::Utils::Math::getDistance(
-              ardaRegion->position.weightedCenter,
-              candidate->position.weightedCenter, config.width);
-          if (distance < closest) {
-            closest = distance;
-            gR = candidate;
-          }
-        }
-        if (!gR)
-          continue;
-        gR->owner->addRegion(ardaRegion);
-        ardaRegion->owner = gR->owner;
-        ardaRegion->cores.push_back(gR->owner);
-        ardaRegion->claims.push_back(
-            {gR->owner, ClaimSource::HistoricalOwnership});
-      }
-    }
-  }
-  Fwg::Utils::Logging::logLine("Distributing Evaluating Populations");
-  for (auto &country : countries) {
-    country.second->gatherCultureShares();
   }
   generateCountrySpecifics(generationAge, countries);
 }

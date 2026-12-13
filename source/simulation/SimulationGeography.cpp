@@ -50,19 +50,18 @@ SeaRouteMap buildWeightedSeaRoutes(
   }
 
   std::map<ProvinceId, double> depths;
-  const auto seaLevel =
-      static_cast<double>(Fwg::Cfg::Values().terrainConfig.seaLevel);
+  const auto depthScaleMeters =
+      -Fwg::Cfg::Values().terrainConfig.referenceAltitudeLow;
   for (const auto &[provinceId, province] : provinces) {
     double depth = 0.0;
     size_t samples = 0;
     if (terrainData) {
       for (const auto pixel : province->pixels) {
         if (pixel < 0 ||
-            pixel >= static_cast<int>(terrainData->detailedHeightMap.size()))
+            pixel >= static_cast<int>(terrainData->elevationMeters.size()))
           continue;
-        depth += std::max(0.0, seaLevel -
-                                   static_cast<double>(
-                                       terrainData->detailedHeightMap[pixel]));
+        depth += std::max(
+            0.0, -static_cast<double>(terrainData->elevationMeters[pixel]));
         ++samples;
       }
     }
@@ -108,13 +107,14 @@ SeaRouteMap buildWeightedSeaRoutes(
                                           neighbour->position.heightCenter);
       const auto transitionDistance = std::sqrt(dx * dx + dy * dy);
       const auto depthIt = depths.find(neighbourId);
-      const auto normalizedDepth = seaLevel > 0.0 && depthIt != depths.end()
-                                       ? depthIt->second / seaLevel
-                                       : 0.0;
+      const auto normalizedDepth =
+          depthScaleMeters > 0.0 && depthIt != depths.end()
+              ? depthIt->second / depthScaleMeters
+              : 0.0;
       const auto currentDepthIt = depths.find(provinceId);
       const auto currentNormalizedDepth =
-          seaLevel > 0.0 && currentDepthIt != depths.end()
-              ? currentDepthIt->second / seaLevel
+          depthScaleMeters > 0.0 && currentDepthIt != depths.end()
+              ? currentDepthIt->second / depthScaleMeters
               : 0.0;
       const auto currentMultiplier =
           current->isSea() ? 1.0 + currentNormalizedDepth : 1.0;
@@ -239,7 +239,7 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
          "Climate input must provide habitability and arable-land data",
          {},
          {}});
-  if (input.terrainData && input.terrainData->inclination.empty())
+  if (input.terrainData && input.terrainData->slopePercent.empty())
     normalized.errors.push_back(
         {StartYear, "Terrain input must provide inclination data", {}, {}});
 
@@ -277,8 +277,8 @@ detail::NormalizedInput normalize(const Input &input, bool buildSeaRoutes) {
           habitability += input.climateData->habitabilities[index];
         if (input.climateData && index < input.climateData->arableLand.size())
           arableLand += input.climateData->arableLand[index];
-        if (input.terrainData && index < input.terrainData->inclination.size())
-          inclination += input.terrainData->inclination[index];
+        if (input.terrainData && index < input.terrainData->slopePercent.size())
+          inclination += input.terrainData->slopePercent[index];
         ++samples;
       }
       if (samples > 0) {

@@ -7,18 +7,33 @@
 #include <set>
 
 namespace Arda::Gfx {
+struct FlagLayout {
+  enum class Kind { General, Focal, HorizontalBands, VerticalBands };
+  Kind kind = Kind::General;
+  std::vector<int> regions;
+  int focalRegion = -1;
+  std::pair<double, double> centre{40.5, 25.5};
+  std::vector<std::pair<double, double>> anchors;
+};
 struct FlagInfo {
+  struct Scheme {
+    std::string name;
+    std::map<std::string, std::vector<std::string>> families;
+    std::map<std::string, Fwg::Gfx::Colour> fallback;
+  };
   std::map<Fwg::Gfx::Colour, std::string> flagColourGroups;
   std::vector<std::string> symbolColourGroups;
   bool applySymbol;
-  double symbolWidthOffset;
-  double symbolHeightOffset;
-  double reductionFactor;
+  FlagLayout layout;
+  std::vector<Scheme> schemes;
 };
 
 struct SymbolInfo {
   bool replaceColour;
   std::set<Arda::Utils::Ideology> allowedIdeologies;
+  int minSize;
+  int preferredSize;
+  int maxSize;
 };
 
 class Flag {
@@ -29,13 +44,16 @@ class Flag {
   struct SymbolTemplate {
     std::vector<uint8_t> image;
     SymbolInfo info;
+    int width;
+    int height;
   };
   static bool resourcesLoaded;
   static std::map<std::string, std::vector<Fwg::Gfx::Colour>> colourGroups;
   static std::vector<BackgroundTemplate> flagTemplates;
   static std::vector<SymbolTemplate> symbolTemplates;
-  void recolourBackground(const FlagInfo &info);
-  void compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology);
+  std::vector<Fwg::Gfx::Colour> recolourBackground(const FlagInfo &info);
+  void compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology,
+                       const std::vector<Fwg::Gfx::Colour> &palette);
   // containers
   std::vector<Fwg::Gfx::Colour> colours;
   std::vector<unsigned char> image;

@@ -38,8 +38,8 @@ bool ArdaGen::hasMappedAreas() const {
              });
 }
 bool ArdaGen::hasDevelopmentData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().development == Fwg::Availability::Available &&
+  return ardaStateSnapshot().development == Fwg::Availability::Available &&
+         hasMappedAreas() &&
          std::all_of(ardaData.areaData.provinces.begin(),
                      ardaData.areaData.provinces.end(), [](const auto &p) {
                        return std::isfinite(p->averageDevelopment) &&
@@ -47,8 +47,8 @@ bool ArdaGen::hasDevelopmentData() const {
                      });
 }
 bool ArdaGen::hasPopulationData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().population == Fwg::Availability::Available &&
+  return ardaStateSnapshot().population == Fwg::Availability::Available &&
+         hasMappedAreas() &&
          std::all_of(ardaData.areaData.provinces.begin(),
                      ardaData.areaData.provinces.end(), [](const auto &p) {
                        return std::isfinite(p->population) &&
@@ -57,8 +57,8 @@ bool ArdaGen::hasPopulationData() const {
                      });
 }
 bool ArdaGen::hasEconomyData() const {
-  return hasDevelopmentData() && hasPopulationData() &&
-         ardaStateSnapshot().economy == Fwg::Availability::Available &&
+  return ardaStateSnapshot().economy == Fwg::Availability::Available &&
+         hasDevelopmentData() && hasPopulationData() &&
          std::all_of(ardaData.areaData.provinces.begin(),
                      ardaData.areaData.provinces.end(), [](const auto &p) {
                        return std::isfinite(p->gdp) && p->gdp >= 0 &&
@@ -66,21 +66,20 @@ bool ArdaGen::hasEconomyData() const {
                      });
 }
 bool ArdaGen::hasCultureData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().cultures == Fwg::Availability::Available &&
-         !ardaData.civData.cultures.empty() &&
+  return ardaStateSnapshot().cultures == Fwg::Availability::Available &&
+         hasMappedAreas() && !ardaData.civData.cultures.empty() &&
          std::all_of(ardaData.civData.cultures.begin(),
                      ardaData.civData.cultures.end(),
                      [](const auto &culture) { return bool(culture); });
 }
 bool ArdaGen::hasNaturalFeaturesData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().naturalFeatures == Fwg::Availability::Available &&
+  return ardaStateSnapshot().naturalFeatures == Fwg::Availability::Available &&
+         hasMappedAreas() &&
          ardaData.civLayer.tiles.size() <= provinceMap.size();
 }
 bool ArdaGen::hasLocationData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().locations == Fwg::Availability::Available &&
+  return ardaStateSnapshot().locations == Fwg::Availability::Available &&
+         hasMappedAreas() &&
          std::all_of(areaData.regions.begin(), areaData.regions.end(),
                      [](const auto &region) {
                        return std::all_of(
@@ -89,13 +88,12 @@ bool ArdaGen::hasLocationData() const {
                      });
 }
 bool ArdaGen::hasSimulationData() const {
-  return hasMappedAreas() &&
-         ardaStateSnapshot().simulation == Fwg::Availability::Available &&
-         !ardaData.simulationExport.provinces.empty();
+  return ardaStateSnapshot().simulation == Fwg::Availability::Available &&
+         hasMappedAreas() && !ardaData.simulationExport.provinces.empty();
 }
 bool ArdaGen::hasCivilisationData() const {
-  return hasDevelopmentData() && hasPopulationData() && hasEconomyData() &&
-         hasCultureData() && hasNaturalFeaturesData() && hasLocationData();
+  return hasEconomyData() && hasCultureData() && hasNaturalFeaturesData() &&
+         hasLocationData();
 }
 void ArdaGen::restoreArdaState(const ArdaGenerationState &state) {
   const auto flags = {state.development, state.population,      state.economy,

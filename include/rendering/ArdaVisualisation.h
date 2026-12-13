@@ -5,8 +5,20 @@
 #include "civilisation/CivilizationConfig.h"
 #include "countries/Country.h"
 #include "rendering/Visualization.h"
+#include "simulation/Simulation.h"
+#include "utils/Cfg.h"
 
+namespace Arda {
+class ArdaGen;
+}
 namespace Arda::Gfx {
+Fwg::Gfx::Image displayPolities(
+    const Simulation::State &state,
+    const std::map<Simulation::ProvinceId, std::shared_ptr<ArdaProvince>>
+        &provinces,
+    const Fwg::Gfx::Image &baseMap);
+Fwg::Gfx::Image displayWorldMap(const ArdaGen &generator,
+                                const Fwg::Cfg &config);
 Fwg::Gfx::Image displayDevelopment(
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> provinces);
 Fwg::Gfx::Image displayPopulation(
@@ -54,8 +66,13 @@ Fwg::Gfx::Image visualiseCountries(
 } // namespace Arda::Gfx
 
 namespace Arda::Gfx {
+Fwg::Gfx::Image displayPolities(
+    const Simulation::State &state,
+    const std::map<Simulation::ProvinceId, std::shared_ptr<ArdaProvince>>
+        &provinces,
+    const Fwg::Gfx::Image &baseMap);
 Fwg::Gfx::Image
 displayTerrainTypes(const std::vector<std::shared_ptr<ArdaProvince>> &provinces,
                     int width, int height,
                     const std::map<std::string, Fwg::Gfx::Colour> &palette);
-}
+} // namespace Arda::Gfx

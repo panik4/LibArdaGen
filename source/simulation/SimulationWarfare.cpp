@@ -1,4 +1,5 @@
 #include "simulation/SimulationWarfare.h"
+#include "simulation/SimulationDevelopment.h"
 #include "simulation/SimulationDiplomacy.h"
 #include "simulation/SimulationHoldingGeography.h"
 #include "simulation/SimulationState.h"
@@ -864,12 +865,15 @@ void settleTransfers(
     Year nextYear, const Configuration &configuration,
     const detail::NormalizedInput &normalized, const State &state,
     const std::vector<std::vector<ProvinceId>> &territories,
-    const std::vector<PolityId> &winners, const std::vector<PolityId> &losers,
-    int warId, double maritimeRange, const detail::AppendEvent &append,
-    const EventStore &events, WarEvent &war, ConnectivityScratch &connectivity,
-    const SettlementGraph &graph, std::span<const double> concentration,
-    ProvinceId objective, PolityId assessedOwner,
-    geography::Distances &assessment, territory::HomeCosts &homeCosts) {
+    const std::vector<PolityId> &winners,
+    const std::vector<PolityId> &inputLosers, int warId, double maritimeRange,
+    const detail::AppendEvent &append, const EventStore &events, WarEvent &war,
+    ConnectivityScratch &connectivity, const SettlementGraph &graph,
+    std::span<const double> concentration, ProvinceId objective,
+    PolityId assessedOwner, geography::Distances &assessment,
+    territory::HomeCosts &homeCosts) {
+  auto losers = inputLosers;
+  std::set<PolityId> handledSmall;
   std::set<size_t> available;
   for (auto owner : losers)
     for (auto id : territories.at(owner))
@@ -920,6 +924,216 @@ void settleTransfers(
                    : geography::assess(owner, nextYear, state, normalized,
                                        territories.at(owner)));
   const auto landRange = landWarRangeForYear(nextYear, configuration);
+  // Small donors negotiate a whole bundle: intermediate cuts need not be legal.
+  const auto finalCapacity =
+      development::polityCapacityAt(configuration, configuration.targetYear);
+  const auto progress =
+      std::clamp(development::polityCapacityAt(configuration, nextYear) /
+                     std::max(1e-9, finalCapacity),
+                 0.0, 1.0);
+  const auto threshold = static_cast<size_t>(std::max(
+      1.0,
+      std::ceil((nextYear >= configuration.regionOwnershipYear ? 5.0 : 20.0) *
+                progress)));
+  size_t smallLandings = 0;
+  for (const auto donor : losers) {
+    std::set<size_t> donorUnits;
+    for (auto id : territories.at(donor))
+      if (state.provinces[id].owner == donor)
+        donorUnits.insert(graph.provinceUnit[id]);
+    if (donorUnits.empty() || donorUnits.size() > threshold)
+      continue;
+    const auto allowance = static_cast<size_t>(
+        std::ceil(donorUnits.size() * (0.5 + 0.5 * decisiveness)));
+    std::vector<ProvinceId> selected;
+    bool selectedLanding = false;
+    PolityId selectedRecipient = NoPolity;
+    size_t selectedUnits = 0;
+    double selectedCost = std::numeric_limits<double>::infinity();
+    for (const auto recipient : recipients) {
+      geography::Distances donorPaths;
+      for (auto id : territories.at(donor))
+        for (auto next : normalized.neighbours.at(id)) {
+          auto entry = coreDistances.at(recipient).find(next);
+          if (entry != coreDistances.at(recipient).end()) {
+            const auto distance =
+                entry->second + geography::edge(next, id, state);
+            auto [it, added] = donorPaths.emplace(id, distance);
+            if (!added)
+              it->second = std::min(it->second, distance);
+          }
+        }
+      geography::spread(donorPaths, donor, 1.0, state, normalized);
+      std::set<std::vector<size_t>> seen;
+      const auto consider = [&](const std::set<size_t> &bundle) {
+        if (bundle.empty() || bundle.size() > allowance)
+          return;
+        const std::vector<size_t> key(bundle.begin(), bundle.end());
+        if (!seen.insert(key).second)
+          return;
+        std::vector<ProvinceId> removed;
+        for (auto unit : bundle)
+          for (auto id : graph.provincesOf(graph.units[unit])) {
+            if (state.provinces[id].owner != donor)
+              return;
+            removed.push_back(id);
+          }
+        bool contact = false;
+        for (auto id : removed)
+          for (auto next : normalized.neighbours.at(id))
+            contact |= state.provinces[next].owner == recipient;
+        const bool landing = !contact;
+        double seaDistance = std::numeric_limits<double>::infinity();
+        if (landing &&
+            smallLandings < configuration.maximumWarMaritimeTransfers)
+          for (auto id : removed) {
+            const auto routes = normalized.seaRoutesTo.find(id);
+            if (!state.provinces[id].coastal ||
+                routes == normalized.seaRoutesTo.end())
+              continue;
+            for (const auto &route : routes->second) {
+              const auto &source = state.provinces[route.provinceId];
+              if (source.owner == recipient && source.coastal &&
+                  state::integrationAt(source, nextYear) >= 0.6 &&
+                  route.distance <= maritimeRange)
+                seaDistance = std::min(seaDistance, route.distance);
+            }
+          }
+        if ((landing && !std::isfinite(seaDistance)) ||
+            !acquisitionPreservesComponents(removed, recipient, landing,
+                                            normalized.neighbours,
+                                            state.provinces) ||
+            !removalPreservesComponents(removed, normalized.neighbours,
+                                        state.provinces, connectivity) ||
+            !territory::supportedTransfer(removed, recipient, nextYear,
+                                          maritimeRange, state, normalized,
+                                          territories))
+          return;
+        double geographicCost =
+            landing ? removed.size() *
+                          (0.5 + seaDistance / std::max(1.0, maritimeRange))
+                    : 0;
+        for (auto id : removed) {
+          auto distance = donorPaths.find(id);
+          geographicCost +=
+              1.0 + (distance == donorPaths.end()
+                         ? 1.0
+                         : distance->second / std::max(1.0, landRange));
+        }
+        const auto cost =
+            bundle.size() *
+            territory::concessionCost(
+                geographicCost / removed.size(),
+                territory::concessionFactor(removed, recipient, nextYear,
+                                            landRange, maritimeRange, state,
+                                            normalized, &homeCosts),
+                territory::reconquestStrength(removed, recipient, nextYear,
+                                              state, normalized));
+        if (cost > 2.5 * allowance)
+          return;
+        if (bundle.size() > selectedUnits ||
+            (bundle.size() == selectedUnits && cost < selectedCost)) {
+          selected = std::move(removed);
+          selectedUnits = bundle.size();
+          selectedCost = cost;
+          selectedRecipient = recipient;
+          selectedLanding = landing;
+        }
+      };
+      for (auto seed : donorUnits) {
+        std::set<size_t> bundle{seed};
+        while (bundle.size() <= allowance) {
+          consider(bundle);
+          // Completing a cut by taking all but one surviving component can
+          // preserve a coherent remnant where the cut alone would fail.
+          auto remaining = donorUnits;
+          for (auto unit : bundle)
+            remaining.erase(unit);
+          while (!remaining.empty()) {
+            std::set<size_t> component{*remaining.begin()};
+            std::vector<size_t> queue{*remaining.begin()};
+            remaining.erase(queue.front());
+            for (size_t head = 0; head < queue.size(); ++head)
+              for (auto next : graph.neighboursOf(graph.units[queue[head]]))
+                if (remaining.erase(next)) {
+                  component.insert(next);
+                  queue.push_back(next);
+                }
+            auto completed = donorUnits;
+            for (auto unit : component)
+              completed.erase(unit);
+            consider(completed);
+          }
+          size_t nextUnit = graph.units.size();
+          for (auto unit : bundle)
+            for (auto next : graph.neighboursOf(graph.units[unit]))
+              if (donorUnits.contains(next) && !bundle.contains(next)) {
+                const auto distanceOf = [&](size_t unitIndex) {
+                  double value = std::numeric_limits<double>::infinity();
+                  for (auto id : graph.provincesOf(graph.units[unitIndex])) {
+                    const auto found = donorPaths.find(id);
+                    if (found != donorPaths.end())
+                      value = std::min(value, found->second);
+                  }
+                  return value;
+                };
+                if (nextUnit == graph.units.size() ||
+                    std::pair{distanceOf(next), next} <
+                        std::pair{distanceOf(nextUnit), nextUnit})
+                  nextUnit = next;
+              }
+          if (nextUnit == graph.units.size())
+            break;
+          bundle.insert(nextUnit);
+        }
+      }
+      consider(donorUnits);
+    }
+    if (configuration.enableWarfareDiagnostics)
+      Fwg::Utils::Logging::logLine(
+          "Small-donor settlement: donor=", donor, " units=", donorUnits.size(),
+          " allowance=", allowance, " transferred=", selectedUnits,
+          " cost=", selectedCost,
+          selected.empty() ? " (no legal affordable bundle)" : "");
+    smallLandings += selectedLanding;
+    for (auto id : selected) {
+      const auto &province = state.provinces[id];
+      Event transfer{nextYear,
+                     EventType::TransferProvince,
+                     id,
+                     normalized.provinceRegions.at(id),
+                     selectedRecipient,
+                     donor,
+                     -1,
+                     NoReligion,
+                     0.0,
+                     0.0,
+                     "war small-polity settlement"};
+      transfer.warId = warId;
+      transfer.overseas = selectedLanding;
+      transfer.colony = province.colony;
+      war.transferEventIndices.push_back(events.size());
+      --homeCosts.counts[donor];
+      ++homeCosts.counts[selectedRecipient];
+      append(std::move(transfer));
+    }
+    homeCosts.distances.erase(donor);
+    homeCosts.remoteFactors.erase(donor);
+    if (selectedRecipient != NoPolity) {
+      homeCosts.distances.erase(selectedRecipient);
+      homeCosts.remoteFactors.erase(selectedRecipient);
+      const auto current = state::territoriesByPolity(state);
+      coreDistances[selectedRecipient] =
+          geography::assess(selectedRecipient, nextYear, state, normalized,
+                            current.at(selectedRecipient));
+    }
+    for (auto unit : donorUnits)
+      available.erase(unit);
+  }
+  std::erase_if(losers,
+                [&](PolityId owner) { return handledSmall.contains(owner); });
+  if (losers.empty())
+    return;
   const auto losing = [&](PolityId owner) {
     return std::find(losers.begin(), losers.end(), owner) != losers.end();
   };
@@ -935,7 +1149,7 @@ void settleTransfers(
   };
   std::set<std::pair<size_t, PolityId>> rejected;
   std::map<PolityId, std::vector<ProvinceId>> received;
-  size_t acquired = 0, landings = 0;
+  size_t acquired = 0, landings = smallLandings;
   while (acquired < settlementUnits) {
     std::vector<Candidate> best;
     // Started recipients only visit the expanding frontier. Before anchoring,

@@ -1,6 +1,45 @@
 #include "rendering/ArdaVisualisation.h"
+#include "ArdaGen.h"
+#include "civilisation/Topography.h"
+#include "climate/ClimateGeneration.h"
+#include "simulation/SimulationState.h"
 
 namespace Arda::Gfx {
+Fwg::Gfx::Image displayPolities(
+    const Simulation::State &state,
+    const std::map<Simulation::ProvinceId, std::shared_ptr<ArdaProvince>>
+        &provinces,
+    const Fwg::Gfx::Image &baseMap) {
+  auto image = baseMap;
+  for (const auto &[id, province] : provinces) {
+    if (!province)
+      continue;
+    const auto *entry = Simulation::state::findProvince(state, id);
+    const auto *owner =
+        entry ? Simulation::state::findPolity(state, entry->owner) : nullptr;
+    if (!owner)
+      continue;
+    for (int pixel : province->pixels)
+      if (pixel >= 0 && static_cast<size_t>(pixel) < image.size())
+        image.setColourAtIndex(pixel, owner->colour);
+  }
+  return image;
+}
+Fwg::Gfx::Image displayWorldMap(const ArdaGen &generator,
+                                const Fwg::Cfg &config) {
+  if (!generator.hasWorldImageData(config))
+    return {};
+  Fwg::Gfx::Image seasonal(config.width, config.height, 24);
+  Fwg::Climate::Ecology::seasonalMaps(
+      generator.climateData, seasonal, config.climateConfig,
+      config.climateGenerationContext(), {},
+      generator.ardaData.civLayer.effectiveCanopy);
+  const Fwg::Climate::ClimateData noRivers;
+  return Fwg::Gfx::displayWorldMap(
+      generator.hasRiversData(config) ? generator.climateData : noRivers,
+      seasonal, generator.terrainData.sobelData,
+      generator.terrainData.elevationMeters, "", config.visualizationContext());
+}
 Fwg::Gfx::Image displayDevelopment(
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> provinces) {
   auto &config = Fwg::Cfg::Values();

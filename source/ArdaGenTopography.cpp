@@ -1,6 +1,7 @@
 #include "ArdaGen.h"
 #include "civilisation/NaturalFeatures.h"
 #include "civilisation/Topography.h"
+#include "climate/Vegetation.h"
 #include "rendering/ArdaVisualisation.h"
 #include "rendering/Png.h"
 #include "utils/ArdaPrerequisiteChecker.h"
@@ -10,10 +11,42 @@ namespace Logging = Fwg::Utils::Logging;
 namespace Arda {
 void ArdaGen::mapTerrain() {}
 
-void ArdaGen::refreshTerrain() {
-  invalidateEconomy();
+void ArdaGen::refreshForestCoverage(const Fwg::Cfg &config) {
+  onForestsInvalidated();
+  if (!hasForestsData(config)) {
+    if (fwgStateSnapshot().forests == Fwg::Availability::Available)
+      throw std::runtime_error("Available forest data is malformed");
+  } else {
+    Civilization::refreshForestCoverage(ardaData.civLayer,
+                                        climateData.forestDensity);
+  }
   Civilization::updateTopographyClassifications(ardaData.civLayer,
                                                 ardaData.areaData.regions);
+}
+
+void ArdaGen::onForestsInvalidated() {
+  ardaData.civLayer.clearVegetation();
+  for (const auto &province : ardaData.areaData.provinces)
+    if (province) {
+      province->effectiveVegetation = {};
+      for (auto type : Civilization::vegetationTypes)
+        province->topographyTypes.erase(type);
+    }
+  for (const auto &region : ardaData.areaData.regions)
+    if (region) {
+      region->effectiveVegetation = {};
+      for (auto type : Civilization::vegetationTypes)
+        region->topographyTypes.erase(type);
+    }
+}
+
+void ArdaGen::onForestsRefreshed(const Fwg::Cfg &config) {
+  refreshForestCoverage(config);
+}
+
+void ArdaGen::refreshTerrain() {
+  refreshForestCoverage(Fwg::Cfg::Values());
+  invalidateEconomy();
   mapTerrain();
   if (!refreshEconomy())
     throw std::runtime_error("Economy refresh failed after topography update");
@@ -39,6 +72,11 @@ bool ArdaGen::genNaturalFeatures() {
     refreshTerrain();
     setArdaAvailability(&ArdaGenerationState::naturalFeatures,
                         Fwg::Availability::Available);
+    if (imageProgress && hasWorldImageData(Fwg::Cfg::Values()))
+      imageProgress(Gfx::displayTopography(
+                        ardaData.civLayer,
+                        Gfx::displayWorldMap(*this, Fwg::Cfg::Values())),
+                    {});
     return true;
   } catch (const std::exception &error) {
     Logging::logLine("Natural feature generation failed: ", error.what());

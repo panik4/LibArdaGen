@@ -311,7 +311,7 @@ void initializeWorld(const Configuration &configuration,
                       (environment.coastal ? 0.25 : 0.0)) *
                      std::sqrt(std::max(
                          1.0, static_cast<double>(environment.area) / 100.0)) /
-                     (1.0 + environment.inclination));
+                     (1.0 + environment.inclination / 100.0));
     run.baseCapacity.emplace(provinceId, environmentalCapacity);
     const double population = 1.0;
     const double development = (province->averageDevelopment > 0.0

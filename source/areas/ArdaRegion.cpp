@@ -109,6 +109,7 @@ void ArdaRegion::serialize(Archive &ar, const unsigned int /*version*/) {
   ar & cores;
   ar & owner;
   ar & superRegionID;
+  ar & effectiveVegetation;
   ar & resources;
   ar & worldPopulationShare & averageDevelopment & importanceScore;
   ar & relativeImportance & totalPopulation & gdp & worldEconomicActivityShare;

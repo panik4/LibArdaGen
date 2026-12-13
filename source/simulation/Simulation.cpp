@@ -14,7 +14,8 @@ namespace Arda::Simulation {
 HistorySimulation::HistorySimulation(Configuration configuration)
     : configuration(std::move(configuration)) {}
 
-Result HistorySimulation::runSimulation(const Input &input) {
+Result HistorySimulation::runSimulation(const Input &input,
+                                        StateProgress progress) {
   detail::SimulationRun run;
   Fwg::Utils::Logging::logLineLevel(
       1, "History setup: preparing simulation input");
@@ -37,7 +38,7 @@ Result HistorySimulation::runSimulation(const Input &input) {
           std::chrono::steady_clock::now() - worldStart)
           .count(),
       " ms");
-  execution::simulateYears(configuration, run);
+  execution::simulateYears(configuration, run, progress);
   execution::finalize(configuration, provinceRegions, run);
   return std::move(run.result);
 }

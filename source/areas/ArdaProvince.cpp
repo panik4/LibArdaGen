@@ -24,6 +24,7 @@ template <class Archive>
 void ArdaProvince::serialize(Archive &ar, const unsigned int /*version*/) {
   ar &boost::serialization::base_object<Fwg::Areas::Province>(*this);
   ar & owner & terrainType;
+  ar & effectiveVegetation;
   if constexpr (Archive::is_saving::value) {
     std::vector<int> types;
     for (auto t : topographyTypes)

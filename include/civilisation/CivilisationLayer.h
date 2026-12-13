@@ -1,8 +1,12 @@
 #pragma once
+#include <array>
+#include <boost/serialization/array.hpp>
 #include <boost/serialization/unordered_map.hpp>
 #include <boost/serialization/vector.hpp>
+#include <boost/serialization/version.hpp>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 
@@ -38,6 +42,20 @@ enum class TopographyType : int {
   CRATER,
   LANDSLIDE_ZONE,
   ERODED,
+  OPEN_VEGETATION,
+  OPEN_WOODLAND,
+  WOODLAND,
+  CLOSED_FOREST,
+};
+inline constexpr std::array vegetationTypes{
+    TopographyType::OPEN_VEGETATION, TopographyType::OPEN_WOODLAND,
+    TopographyType::WOODLAND, TopographyType::CLOSED_FOREST};
+struct VegetationSummary {
+  std::array<double, 4> shares{};
+  double meanCanopy = 0;
+  template <class Archive> void serialize(Archive &ar, unsigned int) {
+    ar & shares & meanCanopy;
+  }
 };
 struct CivilizationLayer {
   using Mask = uint32_t;
@@ -64,6 +82,12 @@ struct CivilizationLayer {
   };
 
   std::vector<TileTopo> tiles;
+  std::vector<float> effectiveCanopy;
+  void clearVegetation() {
+    for (auto type : vegetationTypes)
+      clear(type);
+    effectiveCanopy.clear();
+  }
 
   // Only types that have extra data need to use this
   std::unordered_map<TopographyType, std::unordered_map<int, float>> extraData;
@@ -162,12 +186,16 @@ struct CivilizationLayer {
   std::vector<float> wastelandChance;
 
   template <class Archive>
-  void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar & tiles & extraData & wastelandChance;
+  void serialize(Archive &ar, const unsigned int version) {
+    if constexpr (Archive::is_loading::value)
+      if (version != 1)
+        throw std::runtime_error("Unsupported civilisation vegetation layout");
+    ar & tiles & extraData & wastelandChance & effectiveCanopy;
   }
 
   void clear() {
     tiles.clear();
+    effectiveCanopy.clear();
     extraData.clear();
     wastelandChance.clear();
   }
@@ -176,3 +204,4 @@ struct CivilizationLayer {
 };
 
 } // namespace Arda::Civilization
+BOOST_CLASS_VERSION(Arda::Civilization::CivilizationLayer, 1)

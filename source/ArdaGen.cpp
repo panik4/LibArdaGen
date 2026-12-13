@@ -3,6 +3,7 @@
 #include "simulation/SimulationExporter.h"
 #include "utils/ArdaPrerequisiteChecker.h"
 #include "utils/ContainerUtils.h"
+#include "utils/MaskUtils.h"
 #include <algorithm>
 #include <cstdint>
 #include <fstream>
@@ -440,7 +441,7 @@ void ArdaGen::mapProvinces() {
   }
 }
 
-bool ArdaGen::loadDevelopment(Fwg::Cfg &config, const std::string &path) {
+bool ArdaGen::loadDevelopment(Fwg::Cfg &config, const Fwg::Gfx::Image &image) {
   invalidateDevelopment();
   try {
     const auto prerequisites = PrerequisiteChecker::canLoadDevelopment(*this);
@@ -448,8 +449,6 @@ bool ArdaGen::loadDevelopment(Fwg::Cfg &config, const std::string &path) {
       prerequisites.logMissing("loading development");
       return false;
     }
-    const auto image =
-        Fwg::IO::Reader::readGenericImage(path, config.imageReadContext());
     if (image.width() != config.width || image.height() != config.height ||
         image.imageData.size() != static_cast<size_t>(config.processingArea))
       throw std::invalid_argument(
@@ -481,7 +480,11 @@ bool ArdaGen::genDevelopment(Fwg::Cfg &config) {
         ardaConfig.civilizationConfig, config.civilizationGenerationContext());
     setArdaAvailability(&ArdaGenerationState::development,
                         Fwg::Availability::Available);
-    return refreshEconomy();
+    if (!refreshEconomy())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayDevelopment(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Development generation failed: ", error.what());
     return false;
@@ -501,7 +504,11 @@ bool ArdaGen::deriveDevelopment() {
                                     ardaData.areaData.regions);
     setArdaAvailability(&ArdaGenerationState::development,
                         Fwg::Availability::Available);
-    return refreshEconomy();
+    if (!refreshEconomy())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayDevelopment(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Development derivation failed: ", error.what());
     return false;
@@ -551,7 +558,11 @@ bool ArdaGen::genPopulation() {
         ardaConfig.targetWorldPopulation, ardaConfig.civilizationConfig);
     setArdaAvailability(&ArdaGenerationState::population,
                         Fwg::Availability::Available);
-    return refreshEconomy();
+    if (!refreshEconomy())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayPopulation(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Population generation failed: ", error.what());
     return false;
@@ -573,7 +584,11 @@ bool ArdaGen::derivePopulation() {
         ardaData.areaData.continents, ardaConfig.targetWorldPopulation);
     setArdaAvailability(&ArdaGenerationState::population,
                         Fwg::Availability::Available);
-    return refreshEconomy();
+    if (!refreshEconomy())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayPopulation(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Population derivation failed: ", error.what());
     return false;
@@ -636,6 +651,59 @@ bool ArdaGen::genEconomyData() {
   }
 }
 
+std::vector<std::string> ArdaGen::getLanguageDatasetNames() const {
+  LanguageGenerator generator(Fwg::Cfg::Values().resourcePath +
+                              "/names/languageGroups/");
+  std::vector<std::string> names;
+  for (const auto &[name, dataset] : generator.datasetsByLanguage)
+    names.push_back(name);
+  return names;
+}
+
+bool ArdaGen::replaceCultureGroupLanguage(
+    std::shared_ptr<CultureGroup> group,
+    const std::vector<std::string> &datasetNames) {
+  try {
+    auto &data = ardaData.civData;
+    if (!hasCultureData() || !group ||
+        std::find(data.cultureGroups.begin(), data.cultureGroups.end(),
+                  group) == data.cultureGroups.end() ||
+        group->getCultures().empty())
+      throw std::invalid_argument(
+          "Invalid culture group for language replacement");
+    const auto cultures = group->getCultures();
+    if (std::any_of(cultures.begin(), cultures.end(),
+                    [](const auto &culture) { return !culture; }))
+      throw std::invalid_argument("Missing culture in language replacement");
+    LanguageGenerator generator(Fwg::Cfg::Values().resourcePath +
+                                "/names/languageGroups/");
+    for (const auto &name : datasetNames)
+      if (!generator.datasetsByLanguage.contains(name))
+        throw std::invalid_argument("Unknown language dataset: " + name);
+    auto replacement =
+        std::make_shared<LanguageGroup>(generator.generateLanguageGroup(
+            Fwg::Utils::Containers::checkedSizeToInt(cultures.size()),
+            datasetNames, Fwg::Cfg::Values().mapSeed));
+    if (replacement->name.empty() ||
+        replacement->languages.size() != cultures.size() ||
+        std::any_of(replacement->languages.begin(),
+                    replacement->languages.end(),
+                    [](const auto &language) { return !language; }))
+      throw std::runtime_error("Language generation produced incomplete data");
+    group->setLanguageGroup(replacement);
+    data.languageGroups.clear();
+    for (const auto &entry : data.cultureGroups)
+      if (entry && entry->getLanguageGroup() &&
+          std::find(data.languageGroups.begin(), data.languageGroups.end(),
+                    entry->getLanguageGroup()) == data.languageGroups.end())
+        data.languageGroups.push_back(entry->getLanguageGroup());
+    return true;
+  } catch (const std::exception &error) {
+    Fwg::Utils::Logging::logLine("Language replacement failed: ", error.what());
+    return false;
+  }
+}
+
 bool ArdaGen::genCultureData() {
   invalidateCultures();
   try {
@@ -653,7 +721,11 @@ bool ArdaGen::genCultureData() {
     setArdaAvailability(&ArdaGenerationState::cultures,
                         Fwg::Availability::Available);
     gatherStatistics();
-    return hasCultureData();
+    if (!hasCultureData())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayCultureGroups(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Culture generation failed: ", error.what());
     return false;
@@ -722,7 +794,11 @@ bool ArdaGen::deriveCultureData() {
     setArdaAvailability(&ArdaGenerationState::cultures,
                         Fwg::Availability::Available);
     gatherStatistics();
-    return hasCultureData();
+    if (!hasCultureData())
+      return false;
+    if (imageProgress)
+      imageProgress(Gfx::displayCultureGroups(ardaData.areaData.provinces), {});
+    return true;
   } catch (const std::exception &error) {
     Logging::logLine("Culture derivation failed: ", error.what());
     return false;
@@ -761,8 +837,8 @@ void ArdaGen::resetSimulationDerivedData() {
   invalidateGameSimulationData();
 }
 
-bool ArdaGen::genCivilisationData() {
-  resetSimulationDerivedData();
+bool ArdaGen::genCivilisationData(CivilisationGenerationMode mode) {
+  const bool simulation = mode == CivilisationGenerationMode::Simulation;
   invalidateDevelopment();
   invalidatePopulation();
   invalidateCultures();
@@ -770,51 +846,12 @@ bool ArdaGen::genCivilisationData() {
   invalidateLocationData();
   Fwg::Civilization::Locations::clearLocations(areaData.regions);
   try {
-    const auto &cfg = Fwg::Cfg::Values();
-    const auto prerequisites =
-        PrerequisiteChecker::canGenerateCivilisation(*this, cfg);
-    if (!prerequisites.ready()) {
-      prerequisites.logMissing("generating civilisation");
+    if (simulation && !genSimulation())
       return false;
-    }
-    Fwg::Utils::Randomisation::resetRandomisation();
-    ardaConfig.calculateTargetWorldPopulation();
-    ardaConfig.calculateTargetWorldGdp();
-
-    Arda::Simulation::Configuration simulationConfiguration;
-    simulationConfiguration.targetPolityCount =
-        static_cast<size_t>(std::max(1, ardaConfig.numCountries));
-    Arda::Simulation::HistorySimulation simulation{simulationConfiguration};
-    const Arda::Simulation::Input input{ardaData.areaData.continents,
-                                        &climateData, &terrainData};
-    const auto result = simulation.runSimulation(input);
-    std::vector<Arda::Simulation::ValidationError> exportErrors;
-    if (!simulation.writeArtifacts(input, result, worldMap,
-                                   Fwg::Cfg::Values().mapsPath + "simulation",
-                                   exportErrors)) {
-      Logging::logLine(
-          "Simulation artifact export failed; continuing with generated data");
-      for (const auto &error : exportErrors)
-        Logging::logLine(error.message);
-    }
-    std::map<Arda::Simulation::ProvinceId, size_t> provinceAreas;
-    for (const auto &province : ardaData.areaData.provinces)
-      provinceAreas.emplace(province->ID, province->pixels.size());
-    ardaData.simulationExport =
-        Arda::Simulation::SimulationExporter::exportFinalState(
-            result.finalState, simulation.getProvinceRegions(),
-            result.polityHistory, result.events, result.wars, provinceAreas,
-            simulation.getConfiguration());
-    if (ardaData.simulationExport.provinces.empty())
-      throw std::runtime_error("Simulation produced no province data");
-    setArdaAvailability(&ArdaGenerationState::simulation,
-                        Fwg::Availability::Available);
-    Arda::Simulation::artifacts::writePolityStatisticsCsv(
-        ardaData.simulationExport,
-        Fwg::Cfg::Values().mapsPath + "simulation/polity_statistics.csv",
-        simulation.getConfiguration().startYear, exportErrors);
-
-    if (!deriveDevelopment() || !derivePopulation() || !deriveCultureData() ||
+    if (!(simulation ? deriveDevelopment()
+                     : genDevelopment(Fwg::Cfg::Values())) ||
+        !(simulation ? derivePopulation() : genPopulation()) ||
+        !(simulation ? deriveCultureData() : genCultureData()) ||
         !genNaturalFeatures() || !genLocations())
       return false;
     gatherStatistics();
@@ -845,6 +882,8 @@ void ArdaGen::generateCountries(
     Arda::Countries::generateCountries(
         ardaConfig.generationAge, factory, ardaConfig.numCountries,
         ardaData.areaData.regions, ardaData.countries, ardaData.nData);
+    ardaData.countriesByRank.clear();
+    ardaData.countryImportanceScores.clear();
   }
   //  first gather generic neighbours, they will be mapped to hoi4 countries
   //  in mapCountries
@@ -859,6 +898,26 @@ void ArdaGen::generateCountries(
   mapCountries();
   Arda::Countries::saveCountries(ardaData.countries,
                                  Fwg::Cfg::Values().mapsPath + "countries/");
+  if (imageProgress && countryMap.size())
+    imageProgress(countryMap, {});
+}
+
+void ArdaGen::invalidateCountries() {
+  for (auto &[tag, country] : ardaData.countries)
+    if (country) {
+      country->ownedRegions.clear();
+      country->neighbourCountries.clear();
+    }
+  ardaData.countries.clear();
+  ardaData.countriesByRank.clear();
+  countryMap.clear();
+  for (auto &region : ardaData.areaData.regions)
+    if (region)
+      region->owner.reset();
+  for (auto &province : ardaData.areaData.provinces)
+    if (province)
+      province->owner.clear();
+  mapCountries();
 }
 
 void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
@@ -881,25 +940,42 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
     countryMap.clear();
 }
 
-void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
-                            const Fwg::Gfx::Image &inputImage) {
-  const auto prerequisites = PrerequisiteChecker::canLoadCountries(*this);
-  if (!prerequisites.ready()) {
-    prerequisites.logMissing("loading countries");
-    throw std::runtime_error("Country import prerequisites not fulfilled");
+bool ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
+                            Fwg::Cfg &config, const std::string &path,
+                            Fwg::Areas::AreaInputType inputMode) {
+  invalidateCountries();
+  try {
+
+    const auto prerequisites = PrerequisiteChecker::canLoadCountries(*this);
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("loading countries");
+      throw std::runtime_error("Country import prerequisites not fulfilled");
+    }
+    const auto inputImage = Fwg::IO::Reader::readAreaImage(
+        path, config.imageReadContext(), inputMode,
+        Fwg::Utils::Masks::getLandmaskEvaluationAreas(terrainData.landMask));
+    if (!inputImage.size())
+      return false;
+
+    // generate country data
+    if (factory != nullptr) {
+      Arda::Countries::loadCountries(
+          ardaConfig.generationAge, factory, ardaData.areaData.regions,
+          ardaData.countries, ardaData.nData, inputImage);
+    }
+    refreshCountryTerritories();
+    mapCountries();
+    if (hasWorldImageData(Fwg::Cfg::Values()))
+      visualiseCountries(countryMap, worldMap);
+    else
+      countryMap.clear();
+
+    return true;
+  } catch (const std::exception &error) {
+    Logging::logLine(error.what());
+    invalidateCountries();
+    return false;
   }
-  // generate country data
-  if (factory != nullptr) {
-    Arda::Countries::loadCountries(
-        ardaConfig.generationAge, factory, ardaData.areaData.regions,
-        ardaData.countries, ardaData.nData, inputImage);
-  }
-  refreshCountryTerritories();
-  mapCountries();
-  if (hasWorldImageData(Fwg::Cfg::Values()))
-    visualiseCountries(countryMap, worldMap);
-  else
-    countryMap.clear();
 }
 
 void ArdaGen::nameCultureDependentAreas() {
@@ -928,6 +1004,18 @@ void ArdaGen::nameCountries() {
   }
 }
 
+Fwg::PrerequisiteResult ArdaGen::countryDerivationPrerequisites() const {
+  return PrerequisiteChecker::canDeriveCountries(*this);
+}
+void ArdaGen::deriveCountriesFromSimulation() {
+  const auto prerequisites = countryDerivationPrerequisites();
+  if (!prerequisites.ready()) {
+    prerequisites.logMissing("deriving countries");
+    throw std::runtime_error("Country derivation prerequisites not fulfilled");
+  }
+  deriveCountries(ardaFactories.countryFactory);
+}
+
 void ArdaGen::deriveCountries(
     std::function<std::shared_ptr<Country>()> factory) {
   const auto prerequisites = PrerequisiteChecker::canDeriveCountries(*this);
@@ -948,6 +1036,59 @@ void ArdaGen::deriveCountries(
     visualiseCountries(countryMap, worldMap);
   else
     countryMap.clear();
+  if (imageProgress && countryMap.size())
+    imageProgress(countryMap, {});
+}
+
+void ArdaGen::moveRegionToStrategicRegion(std::shared_ptr<ArdaRegion> region,
+                                          std::shared_ptr<SuperRegion> target) {
+  auto &groups = ardaData.areaData.superRegions;
+  const auto &regions = ardaData.areaData.regions;
+  if (!hasMappedAreas() || !region || !target ||
+      std::find(regions.begin(), regions.end(), region) == regions.end() ||
+      std::find(groups.begin(), groups.end(), target) == groups.end() ||
+      region->superRegionID < 0 ||
+      static_cast<size_t>(region->superRegionID) >= groups.size())
+    throw std::invalid_argument("Invalid strategic-region edit reference");
+  const auto source = groups[region->superRegionID];
+  if (!source ||
+      std::count(source->ardaRegions.begin(), source->ardaRegions.end(),
+                 region) != 1 ||
+      (source != target &&
+       std::find(target->ardaRegions.begin(), target->ardaRegions.end(),
+                 region) != target->ardaRegions.end()) ||
+      std::any_of(groups.begin(), groups.end(), [](const auto &group) {
+        return !group ||
+               std::any_of(group->ardaRegions.begin(), group->ardaRegions.end(),
+                           [](const auto &member) { return !member; });
+      }))
+    throw std::invalid_argument("Invalid strategic-region membership");
+  if (source == target)
+    return;
+
+  std::erase(source->ardaRegions, region);
+  if (source->ardaRegions.empty()) {
+    std::erase(groups, source);
+    Fwg::Utils::Logging::logLine("Removed empty strategic region with ID: ",
+                                 source->ID);
+  }
+  for (size_t i = 0; i < groups.size(); ++i) {
+    groups[i]->ID = static_cast<int>(i);
+    for (const auto &member : groups[i]->ardaRegions)
+      member->superRegionID = groups[i]->ID;
+  }
+  target->addRegion(region);
+  superRegionMap.clear();
+  const bool valid = Areas::refreshStrategicRegions(groups, regions);
+  for (const auto &group : {source, target}) {
+    group->weatherMonths.clear();
+    if (!group->ardaRegions.empty() &&
+        hasProvinceWeatherData(Fwg::Cfg::Values()))
+      group->refreshWeather();
+  }
+  if (!valid)
+    Fwg::Utils::Logging::logLine("Warning: Edited strategic regions are "
+                                 "invalid; correct them before export");
 }
 
 bool ArdaGen::generateStrategicRegions(
@@ -966,7 +1107,8 @@ bool ArdaGen::generateStrategicRegions(
   Fwg::Utils::Randomisation::resetRandomisation();
   if (!Arda::Areas::generateStrategicRegions(
           factory, ardaData.areaData.superRegions, ardaData.areaData.regions,
-          ardaConfig.superRegionFactor)) {
+          ardaConfig.superRegionFactor,
+          ignoreStrategicRegionValidationFailures)) {
     ardaData.areaData.superRegions.clear();
     return false;
   }
@@ -979,46 +1121,58 @@ bool ArdaGen::generateStrategicRegions(
     else
       region->weatherMonths.clear();
   }
+  if (imageProgress)
+    imageProgress(Gfx::visualiseStrategicRegions(
+                      superRegionMap, ardaData.areaData.superRegions),
+                  {});
   return true;
 }
 
 bool ArdaGen::loadStrategicRegions(
-    std::function<std::shared_ptr<SuperRegion>()> factory,
-    const Fwg::Gfx::Image &inputImage) {
-  if (&inputImage == &superRegionMap) {
-    const auto input = inputImage;
-    return loadStrategicRegions(factory, input);
-  }
-  ardaData.areaData.superRegions.clear();
-  superRegionMap.clear();
-  for (const auto &region : ardaData.areaData.regions)
-    if (region)
-      region->superRegionID = -1;
-  const auto prerequisites =
-      PrerequisiteChecker::canLoadStrategicRegions(*this);
-  if (!prerequisites.ready()) {
-    prerequisites.logMissing("loading strategic regions");
-    return false;
-  }
-  Fwg::Utils::Logging::logLine("Loading Strategic Regions from Image");
-  if (!Arda::Areas::loadStrategicRegions(
-          inputImage, factory, ardaData.areaData.superRegions,
-          ardaData.areaData.regions, terrainData)) {
+    std::function<std::shared_ptr<SuperRegion>()> factory, Fwg::Cfg &config,
+    const std::string &path, Fwg::Areas::AreaInputType inputMode) {
+  const auto clear = [&]() {
     ardaData.areaData.superRegions.clear();
+    superRegionMap.clear();
+    for (const auto &region : ardaData.areaData.regions)
+      if (region)
+        region->superRegionID = -1;
+  };
+  clear();
+  try {
+    const auto prerequisites =
+        PrerequisiteChecker::canLoadStrategicRegions(*this);
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("loading strategic regions");
+      return false;
+    }
+    const auto inputImage = Fwg::IO::Reader::readAreaImage(
+        path, config.imageReadContext(), inputMode, {});
+    if (!inputImage.size() || !factory)
+      return false;
+    if (!Arda::Areas::loadStrategicRegions(
+            inputImage, factory, ardaData.areaData.superRegions,
+            ardaData.areaData.regions, terrainData,
+            ignoreStrategicRegionValidationFailures)) {
+      clear();
+      return false;
+    }
+    resetGeneratedLanguageWords(ardaData.civData);
+    Civilization::nameSuperRegions(ardaData.areaData.superRegions,
+                                   ardaData.areaData.regions);
+    for (const auto &region : ardaData.areaData.superRegions) {
+      if (hasProvinceWeatherData(config))
+        region->refreshWeather();
+      else
+        region->weatherMonths.clear();
+    }
+    return true;
+  } catch (const std::exception &error) {
+    Logging::logLine("Strategic-region import failed: ", error.what());
+    clear();
     return false;
   }
-  resetGeneratedLanguageWords(ardaData.civData);
-  Civilization::nameSuperRegions(ardaData.areaData.superRegions,
-                                 ardaData.areaData.regions);
-  for (auto &region : ardaData.areaData.superRegions) {
-    if (hasProvinceWeatherData(Fwg::Cfg::Values()))
-      region->refreshWeather();
-    else
-      region->weatherMonths.clear();
-  }
-  return true;
 }
-
 void ArdaGen::generateStateSpecifics() {
   Fwg::Utils::Randomisation::resetRandomisation();
   Arda::Areas::saveRegions(
@@ -1248,7 +1402,194 @@ void ArdaGen::load(const std::string &path, Fwg::Cfg &config) {
   mapProvinces();
   mapRegions();
   mapContinents();
-  loadArdaState(ar);
+  loadArdaState(ar, config);
 }
 
+} // namespace Arda
+
+namespace Arda {
+bool ArdaGen::genSimulation() {
+  resetSimulationDerivedData();
+  try {
+    const auto prerequisites =
+        PrerequisiteChecker::canGenerateCivilisation(*this, Fwg::Cfg::Values());
+    if (!prerequisites.ready()) {
+      prerequisites.logMissing("simulation");
+      return false;
+    }
+    Fwg::Utils::Randomisation::resetRandomisation();
+    ardaConfig.calculateTargetWorldPopulation();
+    ardaConfig.calculateTargetWorldGdp();
+
+    Arda::Simulation::Configuration simulationConfiguration;
+    simulationConfiguration.targetPolityCount =
+        static_cast<size_t>(std::max(1, ardaConfig.numCountries));
+    Arda::Simulation::HistorySimulation simulation{simulationConfiguration};
+    const Arda::Simulation::Input input{ardaData.areaData.continents,
+                                        &climateData, &terrainData};
+    std::map<Simulation::ProvinceId, std::shared_ptr<ArdaProvince>>
+        previewProvinces;
+    Simulation::HistorySimulation::StateProgress progress;
+    if (imageProgress) {
+      for (const auto &province : ardaData.areaData.provinces)
+        if (province)
+          previewProvinces.emplace(province->ID, province);
+      progress = [&, first = true, last = std::chrono::steady_clock::now()](
+                     const Simulation::State &state) mutable {
+        const auto now = std::chrono::steady_clock::now();
+        if (!first && now - last < std::chrono::milliseconds(200))
+          return;
+        imageProgress(Gfx::displayPolities(state, previewProvinces, worldMap),
+                      {});
+        first = false;
+        last = now;
+      };
+    }
+    const auto result = simulation.runSimulation(input, progress);
+    if (imageProgress)
+      imageProgress(
+          Gfx::displayPolities(result.finalState, previewProvinces, worldMap),
+          {});
+    std::vector<Arda::Simulation::ValidationError> exportErrors;
+    if (!simulation.writeArtifacts(input, result, worldMap,
+                                   Fwg::Cfg::Values().mapsPath + "simulation",
+                                   exportErrors)) {
+      Logging::logLine(
+          "Simulation artifact export failed; continuing with generated data");
+      for (const auto &error : exportErrors)
+        Logging::logLine(error.message);
+    }
+    std::map<Arda::Simulation::ProvinceId, size_t> provinceAreas;
+    for (const auto &province : ardaData.areaData.provinces)
+      provinceAreas.emplace(province->ID, province->pixels.size());
+    ardaData.simulationExport =
+        Arda::Simulation::SimulationExporter::exportFinalState(
+            result.finalState, simulation.getProvinceRegions(),
+            result.polityHistory, result.events, result.wars, provinceAreas,
+            simulation.getConfiguration());
+    if (ardaData.simulationExport.provinces.empty())
+      throw std::runtime_error("Simulation produced no province data");
+    setArdaAvailability(&ArdaGenerationState::simulation,
+                        Fwg::Availability::Available);
+    Arda::Simulation::artifacts::writePolityStatisticsCsv(
+        ardaData.simulationExport,
+        Fwg::Cfg::Values().mapsPath + "simulation/polity_statistics.csv",
+        simulation.getConfiguration().startYear, exportErrors);
+
+    return true;
+  } catch (const std::exception &error) {
+    Logging::logLine("Simulation failed: ", error.what());
+    return false;
+  }
+}
+bool ArdaGen::generateRemaining() {
+  if (!Fwg::FastWorldGenerator::generateRemaining())
+    return false;
+  try {
+    if (!hasMappedAreas()) {
+      mapProvinces();
+      mapRegions();
+      mapContinents();
+    }
+    const bool simulation =
+        civilisationGenerationMode == CivilisationGenerationMode::Simulation;
+    if (simulation && !hasSimulationData() && !genSimulation())
+      return false;
+    if (!hasDevelopmentData()) {
+      if (!(simulation ? deriveDevelopment()
+                       : genDevelopment(Fwg::Cfg::Values())))
+        return false;
+    }
+    if (!hasPopulationData()) {
+      if (!(simulation ? derivePopulation() : genPopulation()))
+        return false;
+    }
+    if (!hasCultureData()) {
+      if (!(simulation ? deriveCultureData() : genCultureData()))
+        return false;
+    }
+    if (!hasEconomyData() && !genEconomyData())
+      return false;
+    if (!hasNaturalFeaturesData()) {
+      if (!genNaturalFeatures())
+        return false;
+    }
+    if (!hasLocationData()) {
+      if (!genLocations())
+        return false;
+    }
+    if (!hasStrategicRegionsData()) {
+      if (!generateStrategicRegions(ardaFactories.superRegionFactory))
+        return false;
+    }
+    if (!hasCountriesData()) {
+      if (simulation)
+        deriveCountries(ardaFactories.countryFactory);
+      else
+        generateCountries(ardaFactories.countryFactory);
+    }
+    return true;
+  } catch (const std::exception &error) {
+    Logging::logLine("Remaining civilisation generation failed: ",
+                     error.what());
+    return false;
+  }
+}
+} // namespace Arda
+
+namespace Arda {
+bool ArdaGen::hasCountriesData() const {
+  if (!hasMappedAreas() || ardaData.countries.empty())
+    return false;
+  for (const auto &[tag, country] : ardaData.countries) {
+    if (!country || country->tag != tag)
+      return false;
+    for (const auto &region : country->ownedRegions)
+      if (!region || region->owner != country ||
+          std::find(ardaData.areaData.regions.begin(),
+                    ardaData.areaData.regions.end(),
+                    region) == ardaData.areaData.regions.end())
+        return false;
+  }
+  for (const auto &region : ardaData.areaData.regions)
+    if (region && region->isLand()) {
+      if (!region->owner)
+        return false;
+      const auto found = ardaData.countries.find(region->owner->tag);
+      if (found == ardaData.countries.end() || found->second != region->owner)
+        return false;
+      if (std::find(region->owner->ownedRegions.begin(),
+                    region->owner->ownedRegions.end(),
+                    region) == region->owner->ownedRegions.end())
+        return false;
+    }
+  return true;
+}
+bool ArdaGen::hasStrategicRegionsData() const {
+  if (!hasMappedAreas() || ardaData.areaData.superRegions.empty())
+    return false;
+  for (size_t i = 0; i < ardaData.areaData.superRegions.size(); ++i) {
+    const auto &group = ardaData.areaData.superRegions[i];
+    if (!group || group->ID != static_cast<int>(i) ||
+        group->ardaRegions.empty())
+      return false;
+    for (const auto &region : group->ardaRegions)
+      if (!region || region->superRegionID != group->ID ||
+          std::find(ardaData.areaData.regions.begin(),
+                    ardaData.areaData.regions.end(),
+                    region) == ardaData.areaData.regions.end())
+        return false;
+  }
+  for (const auto &region : ardaData.areaData.regions) {
+    if (!region || region->superRegionID < 0 ||
+        static_cast<size_t>(region->superRegionID) >=
+            ardaData.areaData.superRegions.size())
+      return false;
+    const auto &members =
+        ardaData.areaData.superRegions[region->superRegionID]->ardaRegions;
+    if (std::count(members.begin(), members.end(), region) != 1)
+      return false;
+  }
+  return true;
+}
 } // namespace Arda

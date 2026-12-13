@@ -48,7 +48,8 @@ void logYearProgress(Year year, Year targetYear,
 } // namespace
 
 void simulateYears(const Configuration &configuration,
-                   detail::SimulationRun &run) {
+                   detail::SimulationRun &run,
+                   const HistorySimulation::StateProgress &progress) {
   const auto initialPolities = run.nextPolity;
   territory::enforce(configuration.startYear, configuration, run.normalized,
                      run.state, run.append, run.nextPolity);
@@ -64,6 +65,8 @@ void simulateYears(const Configuration &configuration,
           std::chrono::steady_clock::now() - snapshotStart)
           .count(),
       " ms");
+  if (progress)
+    progress(run.state);
   for (Year year = configuration.startYear; year < configuration.targetYear;) {
     const Year nextYear =
         std::min(year + stepFor(configuration, year), configuration.targetYear);
@@ -117,6 +120,8 @@ void simulateYears(const Configuration &configuration,
     development::updatePolityStrengths(nextYear, run.state, run.append, true);
     polity::captureTimelineSnapshot(nextYear, run.normalized, run.state,
                                     run.result.polityTimeline);
+    if (progress)
+      progress(run.state);
     year = nextYear;
   }
 }

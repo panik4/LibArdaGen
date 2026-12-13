@@ -54,7 +54,6 @@ bool loadCulturesFromImage(
     const std::vector<std::shared_ptr<ArdaProvince>> &ardaProvinces,
     const std::vector<std::shared_ptr<ArdaRegion>> &regions,
     const Fwg::Gfx::Image &inputImage);
-void generateLanguageGroup(std::shared_ptr<CultureGroup> &cultureGroup);
 void distributeLanguages(CivilizationData &civData);
 
 void loadDevelopment(

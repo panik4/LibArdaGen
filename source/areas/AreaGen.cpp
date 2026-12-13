@@ -1028,7 +1028,8 @@ void validateStrategicRegionCenters(
 // Final validation pass for super regions after all post-processing is done.
 bool validateFinalSuperRegions(
     const std::vector<std::shared_ptr<SuperRegion>> &superRegions,
-    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
+    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+    bool ignoreValidationFailures) {
   const auto &config = Fwg::Cfg::Values();
   bool success = true;
 
@@ -1106,12 +1107,16 @@ bool validateFinalSuperRegions(
       }
     }
   }
-  return success;
+  if (!success && ignoreValidationFailures)
+    Fwg::Utils::Logging::logLine(
+        "Warning: Ignoring strategic region quality validation failures");
+  return success || ignoreValidationFailures;
 }
 
 bool refreshStrategicRegions(
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
-    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
+    const std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+    bool ignoreValidationFailures) {
   if (superRegions.empty() || ardaRegions.empty())
     return false;
   std::set<int> assigned;
@@ -1136,12 +1141,15 @@ bool refreshStrategicRegions(
   }
   initialiseStrategicRegions(superRegions, ardaRegions);
   rebuildSuperRegionNeighbours(superRegions, ardaRegions);
-  return validateFinalSuperRegions(superRegions, ardaRegions);
+  return validateFinalSuperRegions(superRegions, ardaRegions,
+                                   ignoreValidationFailures);
 }
 // Write a debug text dump of strategic-region centers and neighbor distances.
 void dumpStrategicRegionDebugInfo(
     const std::vector<std::shared_ptr<SuperRegion>> &superRegions) {
   const auto &config = Fwg::Cfg::Values();
+  if (!config.writeMaps)
+    return;
 
   std::string debugOutput = "ID;Name;ColourAreaType;Center;CenterX;\n";
   std::string header = "ID;Center;Distance;WidthCenter;HeightCenter\n";
@@ -1229,7 +1237,8 @@ bool loadStrategicRegions(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const Fwg::Terrain::TerrainData &terrainData) {
+    const Fwg::Terrain::TerrainData &terrainData,
+    bool ignoreValidationFailures) {
   if (terrainData.landFormIds.size() < inputImage.size() ||
       inputImage.size() == 0 ||
       inputImage.width() != Fwg::Cfg::Values().width ||
@@ -1260,7 +1269,8 @@ bool loadStrategicRegions(
                                      waterVoronois);
   postProcessStrategicRegions(factory, superRegions, ardaRegions,
                               regionAreaTypeMap);
-  if (!validateFinalSuperRegions(superRegions, ardaRegions)) {
+  if (!validateFinalSuperRegions(superRegions, ardaRegions,
+                                 ignoreValidationFailures)) {
     Fwg::Utils::Logging::logLine("Error: Final super region validation failed");
     return false;
   }
@@ -1291,7 +1301,7 @@ bool generateStrategicRegions(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const float &superRegionFactor) {
+    const float &superRegionFactor, bool ignoreValidationFailures) {
   Fwg::Utils::Logging::logLine(
       "Arda::Areas: Dividing world into super regions");
   if (!std::isfinite(superRegionFactor) || superRegionFactor <= 0.0f ||
@@ -1311,7 +1321,8 @@ bool generateStrategicRegions(
                                      waterVoronois);
   postProcessStrategicRegions(factory, superRegions, ardaRegions,
                               regionAreaTypeMap);
-  if (!validateFinalSuperRegions(superRegions, ardaRegions)) {
+  if (!validateFinalSuperRegions(superRegions, ardaRegions,
+                                 ignoreValidationFailures)) {
     Fwg::Utils::Logging::logLine("Error: Final super region validation failed");
     return false;
   }
