@@ -7,7 +7,7 @@ namespace Arda {
 template <class Archive>
 void Culture::serialize(Archive &ar, const unsigned int /*version*/) {
   ar & name & adjective & centerOfCulture & colour & language & cultureGroup &
-      visualType;
+      visualType & cityStyle;
 }
 template void Culture::serialize(boost::archive::binary_oarchive &,
                                  unsigned int);

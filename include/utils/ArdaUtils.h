@@ -10,17 +10,12 @@ enum GenerationAge { Medieval, Renaissance, Victorian, WorldWar };
 struct AgeConfig {
   double targetWorldPopulation = 0.0;
   double targetWorldGdp = 0.0;
-};
-static AgeConfig medievalConfig{300'000'000, 1'000'000};
-static AgeConfig renaissanceConfig{500'000'000, 8'000'000};
-static AgeConfig victorianConfig{1'000'000'000, 300'000'000};
-static AgeConfig worldWarConfig{3'000'000'000, 8'000'000'000'000};
 
-static std::map<GenerationAge, AgeConfig> ageConfigs{
-    {GenerationAge::Medieval, medievalConfig},
-    {GenerationAge::Renaissance, renaissanceConfig},
-    {GenerationAge::Victorian, victorianConfig},
-    {GenerationAge::WorldWar, worldWarConfig}};
+  template <class Archive>
+  void serialize(Archive &ar, const unsigned int /*version*/) {
+    ar & targetWorldPopulation & targetWorldGdp;
+  }
+};
 
 enum class Ideology { NONE, FASCISM, DEMOCRATIC, COMMUNISM, NEUTRALITY };
 inline std::map<Ideology, std::string> ideologyToString = {

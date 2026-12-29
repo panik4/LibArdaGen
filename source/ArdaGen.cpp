@@ -877,11 +877,33 @@ void ArdaGen::generateCountries(
   Fwg::Utils::Randomisation::resetRandomisation();
 
   std::filesystem::create_directory(Fwg::Cfg::Values().mapsPath + "countries");
+  Countries::CrossingNeighbours crossingNeighbours;
+  if (hasBodyDetectionData(Fwg::Cfg::Values()) &&
+      !hasProvinceCrossingsData(Fwg::Cfg::Values()) &&
+      !refreshLandCrossings(Fwg::Cfg::Values()))
+    throw std::runtime_error("Failed to refresh country placement crossings");
+  if (areaData.crossings.physicalAvailable) {
+    if (!areaData.crossings.provincesAvailable)
+      throw std::runtime_error("Resolve crossings before country placement");
+    Fwg::Areas::Crossings::validate(areaData);
+    for (const auto &link :
+         Fwg::Areas::Crossings::selectedProvinceConnections(areaData)) {
+      const int a = areaData.provinces.at(link.sourceProvince)->regionID;
+      const int b = areaData.provinces.at(link.targetProvince)->regionID;
+      if (a < 0 || b < 0)
+        throw std::runtime_error("Crossing endpoint has no state");
+      if (a != b) {
+        crossingNeighbours[a].push_back(b);
+        crossingNeighbours[b].push_back(a);
+      }
+    }
+  }
   // generate country data
   if (factory != nullptr) {
     Arda::Countries::generateCountries(
         ardaConfig.generationAge, factory, ardaConfig.numCountries,
-        ardaData.areaData.regions, ardaData.countries, ardaData.nData);
+        ardaData.areaData.regions, ardaData.countries, ardaData.nData,
+        crossingNeighbours);
     ardaData.countriesByRank.clear();
     ardaData.countryImportanceScores.clear();
   }
@@ -943,7 +965,6 @@ void ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
 bool ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
                             Fwg::Cfg &config, const std::string &path,
                             Fwg::Areas::AreaInputType inputMode) {
-  invalidateCountries();
   try {
 
     const auto prerequisites = PrerequisiteChecker::canLoadCountries(*this);
@@ -959,9 +980,13 @@ bool ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
 
     // generate country data
     if (factory != nullptr) {
-      Arda::Countries::loadCountries(
-          ardaConfig.generationAge, factory, ardaData.areaData.regions,
-          ardaData.countries, ardaData.nData, inputImage);
+      decltype(ardaData.countries) imported;
+      Arda::Countries::loadCountries(ardaConfig.generationAge, factory,
+                                     ardaData.areaData.regions, imported,
+                                     ardaData.nData, inputImage);
+      ardaData.countries.swap(imported);
+      ardaData.countriesByRank.clear();
+      ardaData.countryImportanceScores.clear();
     }
     refreshCountryTerritories();
     mapCountries();
@@ -973,7 +998,6 @@ bool ArdaGen::loadCountries(std::function<std::shared_ptr<Country>()> factory,
     return true;
   } catch (const std::exception &error) {
     Logging::logLine(error.what());
-    invalidateCountries();
     return false;
   }
 }
@@ -1107,8 +1131,8 @@ bool ArdaGen::generateStrategicRegions(
   Fwg::Utils::Randomisation::resetRandomisation();
   if (!Arda::Areas::generateStrategicRegions(
           factory, ardaData.areaData.superRegions, ardaData.areaData.regions,
-          ardaConfig.superRegionFactor,
-          ignoreStrategicRegionValidationFailures)) {
+          ardaConfig.superRegionFactor, ignoreStrategicRegionValidationFailures,
+          ardaConfig.strategicRegionSettings)) {
     ardaData.areaData.superRegions.clear();
     return false;
   }

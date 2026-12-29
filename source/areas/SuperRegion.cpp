@@ -149,6 +149,7 @@ std::vector<Cluster> Arda::SuperRegion::getClusters(
 void SuperRegion::refreshWeather() {
   std::vector<MonthlyWeather> next(12);
   double total = 0;
+  double rainfallTotal = 0;
   for (const auto &region : ardaRegions) {
     if (!region)
       throw std::runtime_error("Missing weather region");
@@ -161,14 +162,17 @@ void SuperRegion::refreshWeather() {
       if (province->weatherMonths.size() != 12)
         throw std::runtime_error("Incomplete province weather");
       total += weight;
+      if (!std::isfinite(province->annualPrecipitationMm) ||
+          province->annualPrecipitationMm < 0)
+        throw std::runtime_error("Invalid annual precipitation");
+      rainfallTotal += weight * province->annualPrecipitationMm;
       for (int month = 0; month < 12; ++month) {
         const auto &values = province->weatherMonths[month];
-        if (values.size() < 3 || !std::isfinite(values[0]) ||
-            !std::isfinite(values[1]) || !std::isfinite(values[2]))
+        if (!std::isfinite(values.deviation) ||
+            !std::isfinite(values.temperatureCelsius))
           throw std::runtime_error("Invalid province weather");
-        next[month].deviation += weight * values[0];
-        next[month].temperatureCelsius += weight * values[1];
-        next[month].moisture += weight * values[2];
+        next[month].deviation += weight * values.deviation;
+        next[month].temperatureCelsius += weight * values.temperatureCelsius;
       }
     }
   }
@@ -177,8 +181,8 @@ void SuperRegion::refreshWeather() {
   for (auto &month : next) {
     month.deviation /= total;
     month.temperatureCelsius /= total;
-    month.moisture /= total;
   }
+  annualPrecipitationMm = rainfallTotal / total;
   weatherMonths = std::move(next);
 }
 template <class Archive>
@@ -188,7 +192,7 @@ void SuperRegion::serialize(Archive &ar, const unsigned int /*version*/) {
   ar & ardaRegions;
   ar & regionClusters;
   // ar & neighbourSuperRegions;
-  ar & centerOutsidePixels & weatherMonths;
+  ar & centerOutsidePixels & weatherMonths & annualPrecipitationMm;
 }
 
 } // namespace Arda

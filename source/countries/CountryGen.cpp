@@ -26,7 +26,7 @@ void generateCountries(
     std::function<std::shared_ptr<Country>()> factory, int numCountries,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Arda::Names::NameData &nData) {
+    Arda::Names::NameData &nData, const CrossingNeighbours &crossings) {
   if (numCountries <= 0)
     throw std::invalid_argument("Country count must be positive");
   const auto capacity = std::count_if(
@@ -58,7 +58,8 @@ void generateCountries(
 
     nextCountries.emplace(country->tag, country);
   }
-  distributeCountries(generationAge, ardaRegions, nextCountries, nData);
+  distributeCountries(generationAge, ardaRegions, nextCountries, nData,
+                      crossings);
   countries.swap(nextCountries);
 }
 
@@ -66,12 +67,12 @@ void distributeCountries(
     const Arda::Utils::GenerationAge &generationAge,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Arda::Names::NameData &nData) {
+    Arda::Names::NameData &nData, const CrossingNeighbours &crossings) {
 
   Fwg::Utils::Logging::logLine("Distributing Countries");
   const auto placement =
       planCountryPlacement(ardaRegions, static_cast<int>(countries.size()),
-                           Fwg::Cfg::Values().width);
+                           Fwg::Cfg::Values().width, crossings);
   nData.disallowedTokens = nData.originalDisallowedTokens;
   for (const auto &region : ardaRegions) {
     region->assigned = false;
@@ -275,17 +276,8 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
       inputImage.size() != Fwg::Cfg::Values().processingArea)
     throw std::invalid_argument("Country image dimensions do not match map");
   int counter = 0;
-  countries.clear();
-  for (const auto &region : ardaRegions) {
-    if (!region)
-      continue;
-    region->assigned = false;
-    region->owner = nullptr;
-    region->cores.clear();
-    region->claims.clear();
-  }
-  // return state of disallowed tokens to original, as we might have modified it
-  nData.disallowedTokens = nData.originalDisallowedTokens;
+  std::map<std::string, std::shared_ptr<Country>> imported;
+  auto disallowedTokens = nData.originalDisallowedTokens;
   Fwg::Utils::ColourTMap<std::vector<std::shared_ptr<Arda::ArdaRegion>>>
       mapOfRegions;
   for (auto &region : ardaRegions) {
@@ -332,39 +324,49 @@ void loadCountries(const Arda::Utils::GenerationAge &generationAge,
     country->adjective = "";
     country->flag = Arda::Gfx::Flag(82, 52, country->ideology);
     country->colour = entryCol;
-    for (auto &region : entry.second) {
-      country->addRegion(region);
-    }
-    countries.insert({country->tag, country});
+    country->ownedRegions = entry.second;
+    imported.emplace(country->tag, country);
   }
-  for (auto &country : countries) {
+  for (auto &country : imported) {
     country.second->gatherCultureShares();
     auto culture = country.second->getPrimaryCulture();
     auto language = culture ? culture->language : nullptr;
     if (!language) {
       country.second->name = "Country " + std::to_string(country.second->ID);
       country.second->adjective = country.second->name;
-      country.second->tag = Arda::Names::generateTag(country.second->name,
-                                                     nData.disallowedTokens);
+      country.second->tag =
+          Arda::Names::generateTag(country.second->name, disallowedTokens);
     }
     // only generate name and tag if this country was not in the input
     // mappings
     if (language && !country.second->name.size()) {
       country.second->name = language->generateGenericCapitalizedWord();
-      country.second->tag = Arda::Names::generateTag(country.second->name,
-                                                     nData.disallowedTokens);
+      country.second->tag =
+          Arda::Names::generateTag(country.second->name, disallowedTokens);
     }
     if (language)
       country.second->adjective =
           language->getAdjectiveForm(country.second->name);
-    for (auto &region : country.second->ownedRegions) {
-      region->owner = country.second;
-      region->cores.push_back(country.second);
-      region->claims.push_back(
-          {country.second, ClaimSource::HistoricalOwnership});
+  }
+  generateCountrySpecifics(generationAge, imported);
+  for (const auto &region : ardaRegions) {
+    if (!region)
+      continue;
+    region->assigned = false;
+    region->owner.reset();
+    region->cores.clear();
+    region->claims.clear();
+  }
+  for (const auto &[tag, country] : imported) {
+    for (auto &region : country->ownedRegions) {
+      region->assigned = true;
+      region->owner = country;
+      region->cores.push_back(country);
+      region->claims.push_back({country, ClaimSource::HistoricalOwnership});
     }
   }
-  generateCountrySpecifics(generationAge, countries);
+  nData.disallowedTokens = std::move(disallowedTokens);
+  countries.swap(imported);
 }
 
 void deriveCountries(

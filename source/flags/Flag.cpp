@@ -11,6 +11,7 @@ struct PlacementReport {
   int width = 0, height = 0, symbols = 0, x = 0, y = 0, background = -1,
       layout = 0;
   bool secondary = false;
+  int anchorRank = -1, symbolIndex = -1, treatment = -1;
   bool neutralFallback = false, cachedAssignment = false;
   std::string scheme, assignment;
 };
@@ -306,19 +307,30 @@ bool fitsRegion(const FlagLayout &layout, int w, int h,
     }
   return true;
 }
+double luminance(const Colour &c) {
+  auto linear = [](double v) {
+    v /= 255.0;
+    return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * linear(c.getRed()) + 0.7152 * linear(c.getGreen()) +
+         0.0722 * linear(c.getBlue());
+}
+bool distinct(const Colour &a, const Colour &b) {
+  const auto x = luminance(a), y = luminance(b);
+  return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05) >= 3.0;
+}
 bool compatible(const std::vector<uint8_t> &background, int width, int height,
                 const std::vector<uint8_t> &symbol, int symbolWidth,
                 const std::vector<ContrastSample> &samples, int x, int y,
                 const Colour *replacement,
                 std::map<std::pair<int, int>, bool> &cache) {
-  size_t total = 0;
+  size_t total[2] = {}, failures[2] = {};
   for (const auto &s : samples)
     if (x + s.backgroundX >= 0 && x + s.backgroundX < width &&
         y + s.backgroundY >= 0 && y + s.backgroundY < height)
-      ++total;
-  if (!total)
+      ++total[s.sourceX != s.backgroundX || s.sourceY != s.backgroundY];
+  if (!total[0] && !total[1])
     return false;
-  size_t failures = 0;
   for (const auto &s : samples) {
     int bx = x + s.backgroundX, by = y + s.backgroundY;
     if (bx < 0 || by < 0 || bx >= width || by >= height)
@@ -328,11 +340,25 @@ bool compatible(const std::vector<uint8_t> &background, int width, int height,
             ? *replacement
             : pixelColour(symbol, (s.sourceY * symbolWidth + s.sourceX) * 4);
     auto behind = pixelColour(background, (by * width + bx) * 4);
+    const auto under =
+        pixelColour(background, ((y + s.sourceY) * width + x + s.sourceX) * 4);
+    const int alpha = symbol[(s.sourceY * symbolWidth + s.sourceX) * 4 + 3];
+    foreground = Colour(
+        (foreground.getRed() * alpha + under.getRed() * (255 - alpha) + 127) /
+            255,
+        (foreground.getGreen() * alpha + under.getGreen() * (255 - alpha) +
+         127) /
+            255,
+        (foreground.getBlue() * alpha + under.getBlue() * (255 - alpha) + 127) /
+            255);
     auto key = std::pair{foreground.getHash(), behind.getHash()};
     auto [it, inserted] = cache.try_emplace(key, false);
     if (inserted)
-      it->second = foreground.distance(behind) >= 90;
-    if (!it->second && ++failures > total / 50)
+      it->second = distinct(foreground, behind);
+    if (!it->second &&
+        ++failures[s.sourceX != s.backgroundX || s.sourceY != s.backgroundY] >
+            total[s.sourceX != s.backgroundX || s.sourceY != s.backgroundY] /
+                50)
       return false;
   }
   return true;
@@ -516,8 +542,10 @@ void Flag::compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology,
   const std::vector<bool> roles = info.layout.kind == FlagLayout::Kind::General
                                       ? std::vector<bool>{false, true}
                                       : std::vector<bool>{selectedSecondary};
-  for (bool neutralFallback : {false, true}) {
-    for (bool secondary : roles) {
+  for (bool secondary : roles) {
+    const auto anchors =
+        anchorPositions(info.layout, width, height, 1, 1, secondary, branch);
+    for (size_t anchorRank = 0; anchorRank < anchors.size(); ++anchorRank) {
 #ifdef ARDA_FLAG_PREVIEW
       placementReport.secondary = secondary;
 #endif
@@ -525,19 +553,11 @@ void Flag::compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology,
       for (size_t attempt = 0; attempt < std::min<size_t>(4, eligible.size());
            ++attempt) {
         const auto &entry = *eligible[attempt];
+
 #ifdef ARDA_FLAG_PREVIEW
-        if (!neutralFallback && (roles.size() == 1 || !secondary))
+        if (anchorRank == 0 && (roles.size() == 1 || !secondary))
           ++placementReport.symbols;
 #endif
-        auto palette =
-            neutralFallback
-                ? std::vector<Colour>{Colour(0, 0, 0), Colour(255, 255, 255)}
-                : schemePalette;
-        // Scheme candidates are already ordered family-first, then shade.
-        if (neutralFallback)
-          randomOrder(palette);
-        if (!entry.info.replaceColour)
-          palette.resize(1);
         const int maximum =
             secondary ? entry.info.preferredSize / 2 : entry.info.maxSize;
         const int minimum = secondary ? 4 : entry.info.minSize;
@@ -545,50 +565,139 @@ void Flag::compositeSymbol(const FlagInfo &info, Arda::Utils::Ideology ideology,
           continue;
         const int preferred = secondary ? maximum : entry.info.preferredSize;
         for (int size : candidateSizes(minimum, preferred, maximum)) {
-          const int longest = std::max(entry.width, entry.height);
-          const int sw =
-              std::max(1, (entry.width * size + longest / 2) / longest);
-          const int sh =
-              std::max(1, (entry.height * size + longest / 2) / longest);
-          if (sw > width || sh > height)
-            continue;
-          auto symbol = resize(sw, sh, entry.image, entry.width, entry.height);
-          auto samples = contrastSamples(symbol, sw, sh);
-          if (samples.empty())
-            continue;
-          auto positions = anchorPositions(info.layout, width, height, sw, sh,
-                                           secondary, branch);
-          for (const auto &[x, y] : positions) {
-            if (!fitsRegion(info.layout, width, height, symbol, sw, sh, x, y,
-                            secondary))
+          for (int treatment = 0; treatment < 4; ++treatment) {
+            const bool neutralFallback = treatment % 2;
+            const bool outlined = treatment >= 2;
+            if (outlined && !entry.info.replaceColour)
               continue;
-            for (const auto &colour : palette) {
-              const Colour *replacement =
-                  entry.info.replaceColour ? &colour : nullptr;
-              if (!compatible(image, width, height, symbol, sw, samples, x, y,
-                              replacement, cache))
+            auto palette = neutralFallback
+                               ? std::vector<Colour>{Colour(0, 0, 0),
+                                                     Colour(255, 255, 255)}
+                               : schemePalette;
+            // Scheme candidates are already ordered family-first, then shade.
+            if (neutralFallback)
+              randomOrder(palette);
+            if (!entry.info.replaceColour)
+              palette.resize(1);
+            const int longest = std::max(entry.width, entry.height);
+            int sw = std::max(1, (entry.width * size + longest / 2) / longest);
+            int sh = std::max(1, (entry.height * size + longest / 2) / longest);
+            if (sw > width || sh > height)
+              continue;
+            auto symbol =
+                resize(sw, sh, entry.image, entry.width, entry.height);
+            if (outlined) {
+              std::vector<uint8_t> padded((sw + 2) * (sh + 2) * 4, 0);
+              for (int yy = 0; yy < sh; ++yy)
+                for (int xx = 0; xx < sw; ++xx)
+                  for (int c = 0; c < 4; ++c)
+                    padded[((yy + 1) * (sw + 2) + xx + 1) * 4 + c] =
+                        symbol[(yy * sw + xx) * 4 + c];
+              symbol = std::move(padded);
+              sw += 2;
+              sh += 2;
+            }
+            auto samples = contrastSamples(symbol, sw, sh);
+            if (samples.empty())
+              continue;
+            auto [ax, ay] = anchors[anchorRank];
+            double cx = ax, cy = ay;
+            auto restoreCentre = [&](const auto &point) {
+              if (static_cast<int>(std::floor(point.first + 0.5)) == ax &&
+                  static_cast<int>(std::floor(point.second + 0.5)) == ay) {
+                cx = point.first;
+                cy = point.second;
+              }
+            };
+            for (const auto &point : info.layout.anchors)
+              restoreCentre(point);
+            restoreCentre(info.layout.centre);
+            restoreCentre(std::pair{(width - 1) / 2.0, (height - 1) / 2.0});
+            const int x =
+                secondary
+                    ? (cx < width / 2 ? 2 : width - sw - 2)
+                    : static_cast<int>(std::floor(cx - (sw - 1) / 2.0 + 0.5));
+            const int y =
+                secondary
+                    ? (cy < height / 2 ? 2 : height - sh - 2)
+                    : static_cast<int>(std::floor(cy - (sh - 1) / 2.0 + 0.5));
+            if (x < 0 || y < 0 || x + sw > width || y + sh > height)
+              continue;
+            {
+              if (!fitsRegion(info.layout, width, height, symbol, sw, sh, x, y,
+                              secondary))
                 continue;
-              for (int sy = 0; sy < sh; ++sy)
-                for (int sx = 0; sx < sw; ++sx) {
-                  const int src = (sy * sw + sx) * 4;
-                  const int dst = ((y + sy) * width + x + sx) * 4;
-                  const auto c =
-                      replacement ? *replacement : pixelColour(symbol, src);
-                  const int alpha = symbol[src + 3];
-                  for (int channel = 0; channel < 3; ++channel)
-                    image[dst + channel] = static_cast<uint8_t>(
-                        (c.getBGR()[channel] * alpha +
-                         image[dst + channel] * (255 - alpha) + 127) /
-                        255);
-                }
+              for (const auto &colour : palette) {
+                for (int borderChoice = 0; borderChoice < (outlined ? 2 : 1);
+                     ++borderChoice) {
+                  const Colour *replacement =
+                      entry.info.replaceColour ? &colour : nullptr;
+                  auto rendered = symbol;
+                  if (outlined) {
+                    Colour border =
+                        borderChoice ? Colour(255, 255, 255) : Colour(0, 0, 0);
+                    if (!distinct(colour, border))
+                      continue;
+                    for (int yy = 0; yy < sh; ++yy)
+                      for (int xx = 0; xx < sw; ++xx) {
+                        int i = (yy * sw + xx) * 4;
+                        bool edge = false;
+                        for (int dy = -1; dy <= 1; ++dy)
+                          for (int dx = -1; dx <= 1; ++dx)
+                            if (xx + dx >= 0 && xx + dx < sw && yy + dy >= 0 &&
+                                yy + dy < sh &&
+                                symbol[((yy + dy) * sw + xx + dx) * 4 + 3] >=
+                                    128)
+                              edge = true;
+                        auto c = symbol[i + 3] >= 128 ? colour : border;
+                        if (edge) {
+                          for (int ch = 0; ch < 3; ++ch)
+                            rendered[i + ch] = c.getBGR()[ch];
+                          rendered[i + 3] = 255;
+                        }
+                      }
+                    if (!fitsRegion(info.layout, width, height, rendered, sw,
+                                    sh, x, y, secondary))
+                      continue;
+                    auto boundary = contrastSamples(rendered, sw, sh);
+                    std::erase_if(boundary, [](const auto &s) {
+                      return s.sourceX == s.backgroundX &&
+                             s.sourceY == s.backgroundY;
+                    });
+                    if (!compatible(image, width, height, rendered, sw,
+                                    boundary, x, y, nullptr, cache))
+                      continue;
+                    replacement = nullptr;
+                  } else if (!compatible(image, width, height, symbol, sw,
+                                         samples, x, y, replacement, cache))
+                    continue;
+                  for (int sy = 0; sy < sh; ++sy)
+                    for (int sx = 0; sx < sw; ++sx) {
+                      const int src = (sy * sw + sx) * 4;
+                      const int dst = ((y + sy) * width + x + sx) * 4;
+                      const auto c = replacement ? *replacement
+                                                 : pixelColour(rendered, src);
+                      const int alpha = rendered[src + 3];
+                      for (int channel = 0; channel < 3; ++channel)
+                        image[dst + channel] = static_cast<uint8_t>(
+                            (c.getBGR()[channel] * alpha +
+                             image[dst + channel] * (255 - alpha) + 127) /
+                            255);
+                    }
 #ifdef ARDA_FLAG_PREVIEW
-              placementReport.x = x;
-              placementReport.y = y;
-              placementReport.width = sw;
-              placementReport.height = sh;
-              placementReport.neutralFallback = neutralFallback;
+                  placementReport.anchorRank = static_cast<int>(anchorRank);
+                  placementReport.symbolIndex =
+                      static_cast<int>(&entry - symbolTemplates.data());
+                  placementReport.treatment = treatment;
+                  placementReport.x = x;
+                  placementReport.y = y;
+                  placementReport.width = sw;
+                  placementReport.height = sh;
+                  placementReport.neutralFallback = neutralFallback;
 #endif
-              return;
+                  return;
+                }
+              }
             }
           }
         }

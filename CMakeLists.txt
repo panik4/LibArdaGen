@@ -44,6 +44,11 @@ add_library(LibArdaGen::LibArdaGen ALIAS LibArdaGen)
 target_include_directories(LibArdaGen
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+
+# Vendor headers keep their upstream warning policy; project code retains /W4.
+target_include_directories(LibArdaGen SYSTEM
+    PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/external/gli
         ${CMAKE_CURRENT_SOURCE_DIR}/external/gli/external
         ${CMAKE_CURRENT_SOURCE_DIR}/external/stb
@@ -117,27 +122,33 @@ get_target_property(LibArdaGen_inc_dirs LibArdaGen INCLUDE_DIRECTORIES)
 message(STATUS "LibArdaGen include directories: ${LibArdaGen_inc_dirs}")
 
 if (BUILD_TESTING)
+    add_executable(LibArdaGenCountryPlacementTests tests/CountryPlacementTests.cpp)
+    target_link_libraries(LibArdaGenCountryPlacementTests PRIVATE LibArdaGen)
+    add_test(NAME LibArdaGenCountryPlacementTests COMMAND LibArdaGenCountryPlacementTests)
     add_executable(LibArdaGenFlagTests tests/FlagTests.cpp)
     target_link_libraries(LibArdaGenFlagTests PRIVATE LibArdaGen)
     add_test(NAME LibArdaGenFlagTests COMMAND LibArdaGenFlagTests
         "${LIBARDAGEN_TEST_RESOURCE_DIR}"
         "${CMAKE_CURRENT_BINARY_DIR}/flag-test-work")
-    foreach(mode preserve recolour empty)
+    foreach(mode preserve recolour empty neutral)
         add_test(NAME LibArdaGenFlagTests-${mode} COMMAND LibArdaGenFlagTests
             "${LIBARDAGEN_TEST_RESOURCE_DIR}"
             "${CMAKE_CURRENT_BINARY_DIR}/flag-test-work" "${mode}")
     endforeach()
     add_custom_target(LibArdaGenTests)
     add_dependencies(LibArdaGenTests
+        LibArdaGenCountryPlacementTests
         LibArdaGenCivilisationOperationTests
         LibArdaGenSimulationOptimizationTests
         LibArdaGenFlagTests)
     set_tests_properties(
+        LibArdaGenCountryPlacementTests
         LibArdaGenCivilisationOperationTests
         LibArdaGenSimulationOptimizationTests
         LibArdaGenFlagTests
         LibArdaGenFlagTests-preserve
         LibArdaGenFlagTests-recolour
         LibArdaGenFlagTests-empty
+        LibArdaGenFlagTests-neutral
         PROPERTIES LABELS "LibArdaGen")
 endif()

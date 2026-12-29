@@ -64,6 +64,7 @@ void deriveCultureData(
   std::map<Simulation::CultureId, std::shared_ptr<Culture>> cultures;
   for (const auto &[cultureId, lineage] : simulationExport.cultures) {
     auto culture = std::make_shared<Culture>();
+    culture->cityStyle = RandNum::getRandom(0, 3);
     culture->name = "Culture " + std::to_string(cultureId);
     culture->colour = lineage.colour;
     culture->language = std::make_shared<Arda::Language>();
@@ -533,6 +534,7 @@ void generateCultures(
     auto centerProv = Fwg::Utils::Random::selectRandom(ardaProvinces);
 
     auto cult = std::make_shared<Culture>();
+    cult->cityStyle = RandNum::getRandom(0, 3);
     cult->colour.randomize();
     cult->language = std::make_shared<Arda::Language>();
     cult->centerOfCulture = centerProv;
@@ -665,6 +667,7 @@ bool loadCulturesFromImage(
   std::map<ColourKey, std::shared_ptr<Culture>> culturesByColour;
   for (const auto &[key, entry] : palette) {
     auto culture = std::make_shared<Culture>();
+    culture->cityStyle = RandNum::getRandom(0, 3);
     culture->colour = entry.colour;
     culture->centerOfCulture = entry.center;
     auto group = std::make_shared<CultureGroup>("", entry.colour);

@@ -14,7 +14,8 @@ enum class Type {
   ArmyGeneral,
   FleetAdmiral,
   Politician,
-  Theorist
+  Theorist,
+  FieldMarshal
 };
 class Character {
 public:
@@ -29,10 +30,13 @@ public:
   Arda::Utils::Ideology ideology;
   Type type;
   std::vector<std::string> traits;
+  int skill = 1, attackSkill = 1, defenseSkill = 1, planningSkill = 1,
+      logisticsSkill = 1;
 
   template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
     ar & name & surname & portraitPath & gender & ideology & type & traits;
+    ar & skill & attackSkill & defenseSkill & planningSkill & logisticsSkill;
   }
 };
 } // namespace Arda

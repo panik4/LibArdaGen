@@ -26,7 +26,7 @@ Fwg::Gfx::Image displayPolities(
   return image;
 }
 Fwg::Gfx::Image displayWorldMap(const ArdaGen &generator,
-                                const Fwg::Cfg &config) {
+                                const Fwg::Cfg &config, bool includeRivers) {
   if (!generator.hasWorldImageData(config))
     return {};
   Fwg::Gfx::Image seasonal(config.width, config.height, 24);
@@ -34,9 +34,14 @@ Fwg::Gfx::Image displayWorldMap(const ArdaGen &generator,
       generator.climateData, seasonal, config.climateConfig,
       config.climateGenerationContext(), {},
       generator.ardaData.civLayer.effectiveCanopy);
+  Fwg::Gfx::Climate::applyGroundAppearance(
+      seasonal, generator.climateData, true, config.climateConfig,
+      config.climateGenerationContext(), &generator.terrainData, false,
+      config.seedConfig);
   const Fwg::Climate::ClimateData noRivers;
   return Fwg::Gfx::displayWorldMap(
-      generator.hasRiversData(config) ? generator.climateData : noRivers,
+      includeRivers && generator.hasRiversData(config) ? generator.climateData
+                                                       : noRivers,
       seasonal, generator.terrainData.sobelData,
       generator.terrainData.elevationMeters, "", config.visualizationContext());
 }

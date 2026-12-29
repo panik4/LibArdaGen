@@ -126,7 +126,7 @@ PrerequisiteChecker::canGenerateCivilisation(const ArdaGen &g,
                        !g.ardaData.areaData.continents.empty()},
                       Base::climate(g, cfg),
                       Base::habitability(g, cfg),
-                      Base::humidity(g, cfg),
+                      Base::annualPrecipitation(g, cfg),
                       Base::temperature(g, cfg)});
 }
 PrerequisiteResult PrerequisiteChecker::canClearLocations(const ArdaGen &g) {

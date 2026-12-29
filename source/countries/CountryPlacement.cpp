@@ -23,7 +23,8 @@ double distance(const ArdaRegion &a, const ArdaRegion &b, int width) {
 
 std::vector<int>
 planCountryPlacement(const std::vector<std::shared_ptr<ArdaRegion>> &regions,
-                     int countryCount, int width) {
+                     int countryCount, int width,
+                     const CrossingNeighbours &crossings) {
   if (countryCount <= 0 || width <= 0)
     throw std::invalid_argument(
         "Country placement needs a positive count and width");
@@ -60,6 +61,15 @@ planCountryPlacement(const std::vector<std::shared_ptr<ArdaRegion>> &regions,
       if (target != index && eligible[target])
         edges[index].push_back(target);
     }
+    if (const auto found = crossings.find(regions[index]->ID);
+        found != crossings.end())
+      for (int id : found->second) {
+        if (!byId.contains(id))
+          throw std::invalid_argument("Invalid crossing region");
+        const auto target = byId.at(id);
+        if (target != index && eligible[target])
+          edges[index].push_back(target);
+      }
     std::sort(
         edges[index].begin(), edges[index].end(),
         [&](size_t a, size_t b) { return regions[a]->ID < regions[b]->ID; });

@@ -29,32 +29,41 @@ namespace Arda {
 struct ArdaConfig {
   // vars - config options
   Utils::GenerationAge generationAge = Utils::GenerationAge::Renaissance;
+  std::map<Utils::GenerationAge, Utils::AgeConfig> ageConfigs{
+      {Utils::GenerationAge::Medieval, {300'000'000, 1'000'000}},
+      {Utils::GenerationAge::Renaissance, {500'000'000, 8'000'000}},
+      {Utils::GenerationAge::Victorian, {1'000'000'000, 300'000'000}},
+      {Utils::GenerationAge::WorldWar, {3'000'000'000, 8'000'000'000'000}}};
   int numCountries = 100;
   double worldPopulationFactor = 1.0;
   double worldIndustryFactor = 1.0;
   float resourceFactor = 1.0;
   float superRegionFactor = 1.0;
   float superRegionMinDistanceFactor = 1.0;
-  double targetWorldPopulation = 3'000'000'000;
+  Areas::StrategicRegionSettings strategicRegionSettings;
+  double targetWorldPopulation = 2'000'000'000;
   double targetWorldGdp = 8'000'000'000'000;
   Fwg::Civilization::LocationConfig locationConfig;
   Civilization::CivilizationConfig civilizationConfig;
   template <class Archive>
   void serialize(Archive &ar, const unsigned int /*version*/) {
-    ar & generationAge & numCountries & worldPopulationFactor &
+    ar & generationAge & ageConfigs & numCountries & worldPopulationFactor &
         worldIndustryFactor & resourceFactor & superRegionFactor &
         superRegionMinDistanceFactor & targetWorldPopulation & targetWorldGdp &
-        locationConfig & civilizationConfig;
+        locationConfig & civilizationConfig & strategicRegionSettings;
   }
-  void validate() const { civilizationConfig.validate(); }
+  void validate() const {
+    civilizationConfig.validate();
+    if (!strategicRegionSettings.valid())
+      throw std::invalid_argument("Invalid strategic region settings");
+  }
   void calculateTargetWorldPopulation() {
-    targetWorldPopulation =
-        Arda::Utils::ageConfigs[generationAge].targetWorldPopulation *
-        worldPopulationFactor;
+    targetWorldPopulation = ageConfigs.at(generationAge).targetWorldPopulation *
+                            worldPopulationFactor;
   }
   void calculateTargetWorldGdp() {
-    targetWorldGdp = Arda::Utils::ageConfigs[generationAge].targetWorldGdp *
-                     worldIndustryFactor;
+    targetWorldGdp =
+        ageConfigs.at(generationAge).targetWorldGdp * worldIndustryFactor;
   }
 };
 

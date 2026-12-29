@@ -1,7 +1,279 @@
 #include "areas/AreaGen.h"
+#include "areas/AreaProximity.h"
 #include "utils/ContainerUtils.h"
+#include <chrono>
 namespace Arda::Areas {
+#include "StrategicGeometry.h"
 constexpr double landStrategicRegionDensity = 110.0 * 6.0;
+// Count physical edges, never cached state-neighbour links or diagonal contact.
+size_t sharedStrategicBoundary(const std::vector<int> &first,
+                               const std::vector<int> &second, int width) {
+  std::unordered_set<int> owned(second.begin(), second.end());
+  size_t count = 0;
+  for (int p : first) {
+    if (p % width && owned.contains(p - 1))
+      ++count;
+    if (p % width + 1 < width && owned.contains(p + 1))
+      ++count;
+    if (owned.contains(p - width))
+      ++count;
+    if (owned.contains(p + width))
+      ++count;
+  }
+  return count;
+}
+
+bool strategicLandConnected(
+    const std::vector<std::shared_ptr<ArdaRegion>> &members) {
+  if (!strategicGeometry) {
+    StrategicGeometry geometry(members);
+    StrategicGeometryScope scope(geometry);
+    return strategicLandConnected(members);
+  }
+  std::set<int> selected;
+  for (const auto &member : members) {
+    auto found = strategicGeometry->componentsByState.find(member->ID);
+    if (found != strategicGeometry->componentsByState.end())
+      selected.insert(found->second.begin(), found->second.end());
+  }
+  std::set<int> visited, seenBodies;
+  for (int start : selected) {
+    if (visited.contains(start))
+      continue;
+    int body = strategicGeometry->componentBody[start];
+    if (!seenBodies.insert(body).second)
+      return false;
+    std::queue<int> pending;
+    pending.push(start);
+    visited.insert(start);
+    while (!pending.empty()) {
+      int node = pending.front();
+      pending.pop();
+      for (int next : strategicGeometry->componentEdges[node])
+        if (selected.contains(next) && visited.insert(next).second)
+          pending.push(next);
+    }
+  }
+  return true;
+}
+bool strategicLandConnectedForWorld(const StrategicMembers &world,
+                                    const StrategicMembers &members) {
+  StrategicGeometry geometry(world);
+  StrategicGeometryScope scope(geometry);
+  return strategicLandConnected(members);
+}
+void logStrategicConnectivity(const StrategicMembers &members) {
+  if (!strategicGeometry)
+    return;
+  std::map<int, int> selected;
+  for (const auto &member : members)
+    for (int component : strategicGeometry->componentsByState[member->ID])
+      selected[component] = member->ID;
+  std::set<int> visited;
+  std::map<int, size_t> counts;
+  std::map<int, std::set<int>> contributors;
+  for (const auto &[node, state] : selected) {
+    int body = strategicGeometry->componentBody[node];
+    contributors[body].insert(state);
+    if (!visited.insert(node).second)
+      continue;
+    ++counts[body];
+    std::queue<int> pending;
+    pending.push(node);
+    while (!pending.empty()) {
+      int current = pending.front();
+      pending.pop();
+      for (int next : strategicGeometry->componentEdges[current])
+        if (selected.contains(next) && visited.insert(next).second)
+          pending.push(next);
+    }
+  }
+  for (const auto &[body, count] : counts) {
+    Fwg::Utils::Logging::logLine("  physical-body=", body,
+                                 " selected-connected-components=", count);
+    for (int state : contributors[body])
+      Fwg::Utils::Logging::logLine("    contributing-state=", state);
+  }
+}
+std::shared_ptr<SuperRegion> bestStrategicSeaDestination(
+    const std::shared_ptr<ArdaRegion> &member,
+    const std::vector<std::shared_ptr<SuperRegion>> &groups,
+    const std::shared_ptr<SuperRegion> &excluded) {
+  const auto &cfg = Fwg::Cfg::Values();
+  std::shared_ptr<SuperRegion> best;
+  size_t bestContact = 0;
+  double bestDistance = std::numeric_limits<double>::max();
+  auto coast = Fwg::Areas::Proximity::prepareCoastline(-1, member->pixels,
+                                                       cfg.width, 1600, false);
+  for (const auto &candidate : groups) {
+    if (!candidate || candidate == excluded ||
+        candidate->areaType != Fwg::Areas::AreaType::Sea ||
+        candidate->ardaRegions.empty())
+      continue;
+    const auto contact =
+        sharedStrategicBoundary(member->pixels, candidate->pixels, cfg.width);
+    if (!contact || contact < bestContact)
+      continue;
+    auto pixels = candidate->pixels;
+    pixels.insert(pixels.end(), member->pixels.begin(), member->pixels.end());
+    if (!Fwg::Areas::isAreaContiguous(pixels, cfg.width))
+      continue;
+    Fwg::Position position;
+    position.calcWeightedCenter(pixels, cfg.width, cfg.height);
+    if (!position.centerPresent(pixels))
+      continue;
+    auto other = Fwg::Areas::Proximity::prepareCoastline(
+        candidate->ID, candidate->pixels, cfg.width, 1600, false);
+    std::vector<Fwg::Areas::Proximity::CoastlineTarget> targets{
+        {candidate->ID, &other}};
+    auto nearest = Fwg::Areas::Proximity::findClosestBody(coast, targets,
+                                                          cfg.width, false);
+    const double distance =
+        nearest ? nearest->squaredDistance : std::numeric_limits<double>::max();
+    if (contact > bestContact || distance < bestDistance ||
+        (distance == bestDistance && best && candidate->ID < best->ID)) {
+      best = candidate;
+      bestContact = contact;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+bool validStrategicLand(const StrategicMembers &members) {
+  if (strategicGeometry) {
+    auto key = StrategicGeometry::key(members);
+    auto found = strategicGeometry->evaluations.find(key);
+    if (found != strategicGeometry->evaluations.end()) {
+      ++strategicGeometry->hits;
+      return found->second;
+    }
+    if (strategicGeometry->enforceBudget && strategicGeometry->remaining == 0) {
+      strategicGeometry->exhausted = true;
+      return false;
+    }
+    if (strategicGeometry->enforceBudget)
+      --strategicGeometry->remaining;
+    ++strategicGeometry->evaluated;
+    if (strategicGeometry->evaluated % 128 == 0)
+      Fwg::Utils::Logging::logLine(
+          "Strategic repair progress: candidates=",
+          strategicGeometry->evaluated,
+          " remaining=", strategicGeometry->remaining,
+          " cache-hits=", strategicGeometry->hits, " elapsed-ms=",
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - strategicGeometry->started)
+              .count());
+  }
+  const auto evaluate = [&]() {
+    if (members.empty() || !strategicLandConnected(members))
+      return false;
+    std::vector<int> pixels;
+    for (const auto &member : members) {
+      auto owned = member->gatherPixels();
+      pixels.insert(pixels.end(), owned.begin(), owned.end());
+    }
+    Fwg::Position position;
+    position.calcWeightedCenter(pixels, Fwg::Cfg::Values().width,
+                                Fwg::Cfg::Values().height);
+    return position.centerPresent(pixels);
+  };
+  bool result = evaluate();
+  if (strategicGeometry && strategicGeometry->evaluations.size() < 4096)
+    strategicGeometry->evaluations.emplace(StrategicGeometry::key(members),
+                                           result);
+  return result;
+}
+
+// Search partitions off-line. Failed branches never alter live membership.
+std::vector<size_t> strategicGeometryEvaluationStats(
+    const StrategicMembers &world,
+    const std::vector<StrategicMembers> &candidates, size_t allowance) {
+  StrategicGeometry geometry(world);
+  StrategicGeometryScope scope(geometry);
+  geometry.remaining = allowance;
+  for (const auto &candidate : candidates)
+    validStrategicLand(candidate);
+  return {geometry.evaluated, geometry.hits, geometry.remaining,
+          static_cast<size_t>(geometry.exhausted)};
+}
+
+bool partitionStrategicLand(const StrategicMembers &members,
+                            std::vector<StrategicMembers> &parts,
+                            size_t &budget) {
+  if (!strategicGeometry) {
+    StrategicGeometry geometry(members);
+    StrategicGeometryScope scope(geometry);
+    geometry.remaining = budget;
+    bool result = partitionStrategicLand(members, parts, geometry.remaining);
+    budget = geometry.remaining;
+    return result;
+  }
+  if (budget == 0 || (strategicGeometry && strategicGeometry->remaining == 0))
+    return false;
+  if (strategicGeometry && strategicGeometry->failedPartitions.contains(
+                               StrategicGeometry::key(members)))
+    return false;
+  if (validStrategicLand(members)) {
+    parts.push_back(members);
+    return true;
+  }
+  if (members.size() < 2 || budget == 0)
+    return false;
+  if (!strategicGeometry)
+    --budget;
+  const auto &cfg = Fwg::Cfg::Values();
+  // Physical adjacency BFS from deterministic alternative seeds. Disconnected
+  // components are appended separately, so component cuts are tried too.
+  for (size_t seed = 0; seed < members.size() && budget; ++seed) {
+    std::vector<size_t> order;
+    std::set<size_t> visited;
+    for (size_t offset = 0; offset < members.size(); ++offset) {
+      size_t start = (seed + offset) % members.size();
+      if (!visited.insert(start).second)
+        continue;
+      std::queue<size_t> pending;
+      pending.push(start);
+      while (!pending.empty()) {
+        auto current = pending.front();
+        pending.pop();
+        order.push_back(current);
+        for (size_t next = 0; next < members.size(); ++next)
+          if (!visited.contains(next) &&
+              (strategicGeometry
+                   ? strategicGeometry->neighbours[members[current]->ID]
+                         .contains(members[next]->ID)
+                   : sharedStrategicBoundary(members[current]->pixels,
+                                             members[next]->pixels,
+                                             cfg.width) != 0)) {
+            visited.insert(next);
+            pending.push(next);
+          }
+      }
+    }
+    for (size_t cut = 1; cut < order.size() && budget; ++cut) {
+      StrategicMembers left, right;
+      for (size_t j = 0; j < order.size(); ++j)
+        (j < cut ? left : right).push_back(members[order[j]]);
+      const auto checkpoint = parts.size();
+      if (partitionStrategicLand(left, parts, budget) &&
+          partitionStrategicLand(right, parts, budget))
+        return true;
+      parts.resize(checkpoint);
+    }
+  }
+  if (strategicGeometry && budget && strategicGeometry->remaining &&
+      strategicGeometry->failedPartitions.size() < 4096)
+    strategicGeometry->failedPartitions.insert(StrategicGeometry::key(members));
+  return false;
+}
+
+bool StrategicRegionSettings::valid() const {
+  return std::isfinite(islandAreaFraction) && islandAreaFraction >= 0 &&
+         std::isfinite(coastalReach) && coastalReach >= 0 &&
+         std::isfinite(islandGap) && islandGap >= 0 &&
+         std::isfinite(groupExtent) && groupExtent >= 0;
+}
 
 // Helper function to free smaller clusters from a super region
 void freeSmallerClustersFromSuperRegion(
@@ -363,19 +635,33 @@ std::map<int, Fwg::Areas::AreaType> classifyStrategicRegionAreas(
   return types;
 }
 
+#include "StrategicIslandGrouping.h"
+
+std::map<int, Fwg::Areas::AreaType> classifyStrategicRegionAreas(
+    const std::vector<std::shared_ptr<ArdaRegion>> &regions, float factor,
+    const StrategicRegionSettings &settings) {
+  if (!settings.valid() || !std::isfinite(factor) || factor <= 0)
+    throw std::invalid_argument("Invalid strategic region settings");
+  StrategicGeometry geometry(regions);
+  StrategicGeometryScope scope(geometry);
+  return planStrategicIslands(regions, factor, settings).types;
+}
+
 void generateSuperRegionVoronoi(
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     const float &superRegionFactor, std::vector<std::vector<int>> &landVoronois,
-    std::vector<std::vector<int>> &waterVoronois) {
+    std::vector<std::vector<int>> &waterVoronois,
+    const std::map<int, Fwg::Areas::AreaType> &strategicTypes) {
   const auto &config = Fwg::Cfg::Values();
   std::vector<int> waterAreaPixels;
   std::vector<int> landAreaPixels;
   for (auto &region : ardaRegions)
     region->pixels = region->gatherPixels();
-  const auto strategicTypes =
-      classifyStrategicRegionAreas(ardaRegions, superRegionFactor);
   for (auto &region : ardaRegions) {
     if (strategicTypes.at(region->ID) == Fwg::Areas::AreaType::Sea) {
+      if (region->areaSubType == Fwg::Areas::AreaSubType::Island ||
+          region->areaSubType == Fwg::Areas::AreaSubType::CoastalIsland)
+        continue;
       waterAreaPixels.insert(waterAreaPixels.end(), region->pixels.begin(),
                              region->pixels.end());
     } else {
@@ -567,7 +853,8 @@ void assignStrategicRegionsFromClusters(
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<int, Fwg::Areas::AreaType> &regionAreaTypeMap,
     const std::vector<std::vector<int>> &landVoronois,
-    const std::vector<std::vector<int>> &waterVoronois) {
+    const std::vector<std::vector<int>> &waterVoronois,
+    bool deferredSeaIslands = false) {
   auto &config = Fwg::Cfg::Values();
   const int landVoronoiCount =
       Fwg::Utils::Containers::checkedSizeToInt(landVoronois.size());
@@ -607,6 +894,10 @@ void assignStrategicRegionsFromClusters(
     const auto regionPixels = region->getNonOwningPixelView();
     for (const auto &pix : regionPixels) {
       auto voronoiID = indexToVoronoiID.at(pix);
+      if (voronoiID < 0 && deferredSeaIslands &&
+          (region->areaSubType == Fwg::Areas::AreaSubType::Island ||
+           region->areaSubType == Fwg::Areas::AreaSubType::CoastalIsland))
+        continue;
       if (voronoiID < 0)
         throw std::runtime_error("Strategic region pixels are uncovered");
       if (voronoiOverlap.find(voronoiID) == voronoiOverlap.end()) {
@@ -624,6 +915,13 @@ void assignStrategicRegionsFromClusters(
         maxOverlap = voronoi.second;
         bestVoronoiID = voronoi.first;
       }
+    }
+    if (bestVoronoiID < 0 && deferredSeaIslands) {
+      auto temporary = factory();
+      temporary->ID = static_cast<int>(superRegions.size());
+      temporary->areaType = Fwg::Areas::AreaType::Sea;
+      superRegions.push_back(temporary);
+      bestVoronoiID = temporary->ID;
     }
     if (bestVoronoiID < 0)
       throw std::runtime_error("Empty region in strategic region assignment");
@@ -779,6 +1077,7 @@ void reassignOrphanedRegions(
         continue;
       std::shared_ptr<SuperRegion> target;
       double bestDistance = std::numeric_limits<double>::max();
+      size_t bestContact = 0;
       for (const auto &neighbour : region->neighbours) {
         if (!neighbour || !assignedToIDs.contains(neighbour->ID))
           continue;
@@ -794,11 +1093,17 @@ void reassignOrphanedRegions(
         const auto distance = Fwg::Utils::Math::getDistance(
             region->position.weightedCenter, neighbour->position.weightedCenter,
             config.width);
-        if (distance < bestDistance) {
+        const auto contact = sharedStrategicBoundary(
+            region->pixels, candidate->pixels, config.width);
+        if (contact > bestContact ||
+            (contact == bestContact && distance < bestDistance)) {
           target = candidate;
           bestDistance = distance;
+          bestContact = contact;
         }
       }
+      if (regionAreaTypeMap.at(region->ID) == Fwg::Areas::AreaType::Sea)
+        target = bestStrategicSeaDestination(region, superRegions, nullptr);
       if (target) {
         target->addRegion(region);
         assignedToIDs[region->ID] = target->ID;
@@ -924,7 +1229,8 @@ void rebuildSuperRegionNeighbours(
 void fixSuperRegionCenters(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
-    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions) {
+    std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
+    bool repairLand = true) {
   const auto &config = Fwg::Cfg::Values();
 
   Fwg::Utils::Logging::logLine(
@@ -940,6 +1246,10 @@ void fixSuperRegionCenters(
   }
 
   for (auto &problematicSuperRegion : regionsNeedingFix) {
+    // Generated land groups are repaired separately, including splitoffs.
+    if (!repairLand &&
+        problematicSuperRegion->areaType == Fwg::Areas::AreaType::Land)
+      continue;
     Fwg::Utils::Logging::logLine("--- Attempting to fix Strategic Region ",
                                  problematicSuperRegion->ID + 1, " ---");
 
@@ -1066,7 +1376,8 @@ bool validateFinalSuperRegions(
             "Warning: Sea super region with ID: ", superRegion->ID,
             " still has disjoint region clusters: ",
             superRegion->regionClusters.size());
-        success = false;
+        // Cached state links may omit physical contact. The authoritative
+        // province-pixel check below decides actual sea connectivity.
       }
 
       // Include every province pixel, including islands, rather than relying
@@ -1183,7 +1494,8 @@ void postProcessStrategicRegions(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const std::map<int, Fwg::Areas::AreaType> &regionAreaTypeMap) {
+    const std::map<int, Fwg::Areas::AreaType> &regionAreaTypeMap,
+    bool repairLand = true) {
   std::queue<std::shared_ptr<Arda::ArdaRegion>> regionsToBeReassigned;
 
   initialiseStrategicRegions(superRegions, ardaRegions);
@@ -1202,7 +1514,7 @@ void postProcessStrategicRegions(
       "Scenario: Done Dividing world into strategic regions");
   updateCenterOutsideFlags(superRegions);
 
-  fixSuperRegionCenters(factory, superRegions, ardaRegions);
+  fixSuperRegionCenters(factory, superRegions, ardaRegions, repairLand);
 
   Fwg::Utils::Logging::logLine(
       "=== Finished Processing Centers Outside Pixels ===");
@@ -1301,26 +1613,502 @@ bool generateStrategicRegions(
     std::function<std::shared_ptr<SuperRegion>()> factory,
     std::vector<std::shared_ptr<SuperRegion>> &superRegions,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
-    const float &superRegionFactor, bool ignoreValidationFailures) {
+    const float &superRegionFactor, bool ignoreValidationFailures,
+    const StrategicRegionSettings &settings) {
   Fwg::Utils::Logging::logLine(
       "Arda::Areas: Dividing world into super regions");
   if (!std::isfinite(superRegionFactor) || superRegionFactor <= 0.0f ||
-      superRegionFactor > 10.0f || !prepareStrategicRegionInput(ardaRegions))
+      superRegionFactor > 10.0f || !settings.valid() ||
+      !prepareStrategicRegionInput(ardaRegions))
     return false;
+  StrategicGeometry geometry(ardaRegions);
+  StrategicGeometryScope geometryScope(geometry);
   superRegions.clear();
 
   std::vector<std::vector<int>> landVoronois;
   std::vector<std::vector<int>> waterVoronois;
+  const auto islandPlan =
+      planStrategicIslands(ardaRegions, superRegionFactor, settings);
   generateSuperRegionVoronoi(ardaRegions, superRegionFactor, landVoronois,
-                             waterVoronois);
+                             waterVoronois, islandPlan.types);
   // just add a map to track which region belongs to which type of
   // voronoiArea
   std::map<int, Fwg::Areas::AreaType> regionAreaTypeMap;
   assignStrategicRegionsFromClusters(factory, superRegions, ardaRegions,
                                      regionAreaTypeMap, landVoronois,
-                                     waterVoronois);
+                                     waterVoronois, true);
+  const auto move = [&](const auto &region, const auto &target) {
+    auto source = superRegions.at(region->superRegionID);
+    std::erase(source->ardaRegions, region);
+    target->addRegion(region);
+    regionAreaTypeMap[region->ID] = target->areaType;
+  };
+  initialiseStrategicRegions(superRegions, ardaRegions);
+  std::vector<std::shared_ptr<SuperRegion>> waterGroups;
+  for (const auto &candidate : superRegions)
+    if (candidate->areaType == Fwg::Areas::AreaType::Sea &&
+        std::any_of(candidate->ardaRegions.begin(),
+                    candidate->ardaRegions.end(), [](const auto &state) {
+                      return state->areaSubType !=
+                                 Fwg::Areas::AreaSubType::Island &&
+                             state->areaSubType !=
+                                 Fwg::Areas::AreaSubType::CoastalIsland;
+                    }))
+      waterGroups.push_back(candidate);
+  for (const auto &member : ardaRegions) {
+    if (member->areaSubType != Fwg::Areas::AreaSubType::Island &&
+        member->areaSubType != Fwg::Areas::AreaSubType::CoastalIsland)
+      continue;
+    auto source = superRegions.at(member->superRegionID);
+    if (source->areaType != Fwg::Areas::AreaType::Sea)
+      continue;
+    auto best = bestStrategicSeaDestination(member, waterGroups, source);
+    if (!best)
+      continue;
+    move(member, best);
+    if (!source->ardaRegions.empty())
+      recalculateSuperRegionPixels(source, Fwg::Cfg::Values());
+    recalculateSuperRegionPixels(best, Fwg::Cfg::Values());
+  }
+  for (const auto &members : islandPlan.offshore) {
+    std::set<int> bodies;
+    for (const auto &member : members)
+      for (const auto &province : member->provinces)
+        if (province->isLand())
+          for (int pixel : province->getNonOwningPixelView())
+            bodies.insert(geometry.body.at(pixel));
+    // Retain Voronoi subdivisions on a single large island, but give each
+    // domain its own groups even when seeds were shared with distant land.
+    std::map<int, std::shared_ptr<SuperRegion>> partitions;
+    for (const auto &member : members) {
+      const int key = bodies.size() == 1 ? member->superRegionID : -1;
+      if (!partitions.contains(key)) {
+        auto group = factory();
+        group->ID = static_cast<int>(superRegions.size());
+        group->areaType = Fwg::Areas::AreaType::Land;
+        superRegions.push_back(group);
+        partitions[key] = group;
+      }
+      move(member, partitions.at(key));
+    }
+  }
+  std::shared_ptr<SuperRegion> coastalHolding;
+  if (!islandPlan.coastalTargets.empty()) {
+    coastalHolding = factory();
+    coastalHolding->ID = static_cast<int>(superRegions.size());
+    coastalHolding->areaType = Fwg::Areas::AreaType::Land;
+    superRegions.push_back(coastalHolding);
+    for (const auto &[id, mainland] : islandPlan.coastalTargets)
+      move(ardaRegions.at(id), coastalHolding);
+  }
   postProcessStrategicRegions(factory, superRegions, ardaRegions,
-                              regionAreaTypeMap);
+                              regionAreaTypeMap, false);
+  const auto repairCentroids = [&](bool baseline) {
+    Fwg::Utils::Logging::logLine(
+        "Strategic repair stage=", baseline ? "baseline" : "coastal",
+        " remaining-global-budget=", geometry.remaining);
+    // Coastal fallback is transactional: both the mainland and receiving sea
+    // region must retain owned centroids, and the sea must stay contiguous.
+    for (const auto &[id, mainland] : islandPlan.coastalTargets) {
+      if (baseline)
+        break;
+      auto member = ardaRegions.at(id);
+      auto source = superRegions.at(member->superRegionID);
+      if (source->position.centerPresent(source->pixels))
+        continue;
+      auto remainder = source->pixels;
+      std::unordered_set<int> removed(member->pixels.begin(),
+                                      member->pixels.end());
+      std::erase_if(remainder, [&](int p) { return removed.contains(p); });
+      Fwg::Position position;
+      if (remainder.empty())
+        continue;
+      position.calcWeightedCenter(remainder, Fwg::Cfg::Values().width,
+                                  Fwg::Cfg::Values().height);
+      if (!position.centerPresent(remainder))
+        continue;
+      std::shared_ptr<SuperRegion> bestTarget;
+      size_t bestContact = 0;
+      for (const auto &target : superRegions) {
+        if (target->areaType != Fwg::Areas::AreaType::Sea)
+          continue;
+        auto pixels = target->pixels;
+        pixels.insert(pixels.end(), member->pixels.begin(),
+                      member->pixels.end());
+        if (!Fwg::Areas::isAreaContiguous(pixels, Fwg::Cfg::Values().width))
+          continue;
+        Fwg::Position targetPosition;
+        targetPosition.calcWeightedCenter(pixels, Fwg::Cfg::Values().width,
+                                          Fwg::Cfg::Values().height);
+        if (!targetPosition.centerPresent(pixels))
+          continue;
+        const auto contact = sharedStrategicBoundary(
+            member->pixels, target->pixels, Fwg::Cfg::Values().width);
+        if (contact > bestContact ||
+            (contact == bestContact && contact && bestTarget &&
+             target->ID < bestTarget->ID)) {
+          bestContact = contact;
+          bestTarget = target;
+        }
+      }
+      bestTarget = bestStrategicSeaDestination(member, superRegions, source);
+      if (bestTarget) {
+        move(member, bestTarget);
+        recalculateSuperRegionPixels(source, Fwg::Cfg::Values());
+        recalculateSuperRegionPixels(bestTarget, Fwg::Cfg::Values());
+      }
+    }
+    // Revisit newly created splitoffs too. Every split reduces member count,
+    // so an irreparable singleton terminates rather than cycling.
+    for (size_t i = 0; i < superRegions.size(); ++i) {
+      auto group = superRegions[i];
+      if (baseline && group == coastalHolding)
+        continue;
+      if (group->ardaRegions.empty())
+        continue;
+      recalculateSuperRegionPixels(group, Fwg::Cfg::Values());
+      if (group->position.centerPresent(group->pixels) &&
+          (group->areaType != Fwg::Areas::AreaType::Land ||
+           strategicLandConnected(group->ardaRegions)))
+        continue;
+      if (group->areaType == Fwg::Areas::AreaType::Land) {
+        if (geometry.remaining == 0) {
+          geometry.exhausted = true;
+          Fwg::Utils::Logging::logLine(
+              "Strategic repair global budget exhausted at region ", group->ID);
+          if (ignoreValidationFailures)
+            continue;
+          return false;
+        }
+        // Prefer a boundary transfer over adding a strategic region.
+        bool transferred = false;
+        auto original = group->ardaRegions;
+        for (const auto &member : original) {
+          if (geometry.remaining == 0)
+            break;
+          auto remainder = original;
+          std::erase(remainder, member);
+          if (!validStrategicLand(remainder))
+            continue;
+          std::shared_ptr<SuperRegion> destination;
+          size_t contactBest = 0;
+          for (const auto &target : superRegions) {
+            if (geometry.remaining == 0)
+              break;
+            if (target == group || target == coastalHolding ||
+                target->areaType != Fwg::Areas::AreaType::Land ||
+                target->ardaRegions.empty())
+              continue;
+            const auto contact = sharedStrategicBoundary(
+                member->pixels, target->pixels, Fwg::Cfg::Values().width);
+            if (contact <= contactBest)
+              continue;
+            auto proposed = target->ardaRegions;
+            proposed.push_back(member);
+            if (validStrategicLand(proposed)) {
+              destination = target;
+              contactBest = contact;
+            }
+          }
+          if (destination) {
+            move(member, destination);
+            recalculateSuperRegionPixels(group, Fwg::Cfg::Values());
+            recalculateSuperRegionPixels(destination, Fwg::Cfg::Values());
+            transferred = true;
+            break;
+          }
+        }
+        if (transferred)
+          continue;
+        std::vector<StrategicMembers> parts;
+        size_t &budget = geometry.remaining;
+        if (partitionStrategicLand(group->ardaRegions, parts, budget)) {
+          for (size_t part = 1; part < parts.size(); ++part) {
+            auto split = factory();
+            split->ID = static_cast<int>(superRegions.size());
+            split->areaType = Fwg::Areas::AreaType::Land;
+            superRegions.push_back(split);
+            for (const auto &member : parts[part])
+              move(member, split);
+            recalculateSuperRegionPixels(split, Fwg::Cfg::Values());
+          }
+          recalculateSuperRegionPixels(group, Fwg::Cfg::Values());
+          continue;
+        }
+        // Evaluate whole neighbouring unions without committing a failed merge.
+        std::shared_ptr<SuperRegion> mergeTarget;
+        size_t bestContact = 0;
+        for (const auto &target : superRegions) {
+          if (geometry.remaining == 0)
+            break;
+          if (target == group || target == coastalHolding ||
+              target->areaType != Fwg::Areas::AreaType::Land ||
+              target->ardaRegions.empty())
+            continue;
+          const auto contact = sharedStrategicBoundary(
+              group->pixels, target->pixels, Fwg::Cfg::Values().width);
+          if (!contact)
+            continue;
+          auto members = target->ardaRegions;
+          members.insert(members.end(), group->ardaRegions.begin(),
+                         group->ardaRegions.end());
+          if (!validStrategicLand(members))
+            continue;
+          auto pixels = target->pixels;
+          pixels.insert(pixels.end(), group->pixels.begin(),
+                        group->pixels.end());
+          Fwg::Position candidate;
+          candidate.calcWeightedCenter(pixels, Fwg::Cfg::Values().width,
+                                       Fwg::Cfg::Values().height);
+          if (!candidate.centerPresent(pixels))
+            continue;
+          if (contact > bestContact) {
+            bestContact = contact;
+            mergeTarget = target;
+          }
+        }
+        if (mergeTarget) {
+          auto members = group->ardaRegions;
+          for (const auto &member : members)
+            move(member, mergeTarget);
+          recalculateSuperRegionPixels(mergeTarget, Fwg::Cfg::Values());
+          continue;
+        }
+        // A pair may be invalid while a larger connected union is valid.
+        // Grow the proposal off-line and commit only the complete valid union.
+        auto unionMembers = group->ardaRegions;
+        auto unionPixels = group->pixels;
+        std::set<int> included{group->ID};
+        std::shared_ptr<SuperRegion> unionTarget;
+        bool expanded = false;
+        for (size_t step = 0; step < superRegions.size() && geometry.remaining;
+             ++step) {
+          std::shared_ptr<SuperRegion> next;
+          size_t contactBest = 0;
+          for (const auto &candidate : superRegions) {
+            if (included.contains(candidate->ID) ||
+                candidate == coastalHolding ||
+                candidate->areaType != Fwg::Areas::AreaType::Land ||
+                candidate->ardaRegions.empty())
+              continue;
+            const auto contact = sharedStrategicBoundary(
+                unionPixels, candidate->pixels, Fwg::Cfg::Values().width);
+            if (contact > contactBest) {
+              contactBest = contact;
+              next = candidate;
+            }
+          }
+          if (!next)
+            break;
+          included.insert(next->ID);
+          if (!unionTarget)
+            unionTarget = next;
+          unionMembers.insert(unionMembers.end(), next->ardaRegions.begin(),
+                              next->ardaRegions.end());
+          unionPixels.insert(unionPixels.end(), next->pixels.begin(),
+                             next->pixels.end());
+          if (!validStrategicLand(unionMembers))
+            continue;
+          for (const auto &member : unionMembers)
+            if (member->superRegionID != unionTarget->ID)
+              move(member, unionTarget);
+          for (int id : included)
+            if (!superRegions.at(id)->ardaRegions.empty())
+              recalculateSuperRegionPixels(superRegions.at(id),
+                                           Fwg::Cfg::Values());
+          expanded = true;
+          break;
+        }
+        if (expanded)
+          continue;
+      }
+      if (group->areaType == Fwg::Areas::AreaType::Land &&
+          group->ardaRegions.size() == 1 && geometry.remaining) {
+        bool merged = false;
+        const auto &cfg = Fwg::Cfg::Values();
+        const double length =
+            std::sqrt(cfg.processingArea /
+                      (landStrategicRegionDensity * superRegionFactor));
+        auto coast = Fwg::Areas::Proximity::prepareCoastline(
+            -1, group->pixels, cfg.width, 1600, false);
+        for (const auto &target : superRegions) {
+          if (target == group || target == coastalHolding ||
+              target->areaType != Fwg::Areas::AreaType::Land ||
+              target->ardaRegions.empty())
+            continue;
+          auto other = Fwg::Areas::Proximity::prepareCoastline(
+              target->ID, target->pixels, cfg.width, 1600, false);
+          std::vector<Fwg::Areas::Proximity::CoastlineTarget> targets{
+              {target->ID, &other}};
+          auto gap = Fwg::Areas::Proximity::findClosestBody(coast, targets,
+                                                            cfg.width, false);
+          const bool mainland = std::any_of(
+              target->ardaRegions.begin(), target->ardaRegions.end(),
+              [](const auto &r) {
+                return r->areaSubType == Fwg::Areas::AreaSubType::Mainland;
+              });
+          const bool sourceMainland = group->ardaRegions.front()->areaSubType ==
+                                      Fwg::Areas::AreaSubType::Mainland;
+          if (sourceMainland && !mainland)
+            continue;
+          if (sourceMainland &&
+              !std::any_of(
+                  group->ardaRegions.front()->neighbours.begin(),
+                  group->ardaRegions.front()->neighbours.end(),
+                  [&](const auto &neighbour) {
+                    return neighbour &&
+                           ardaRegions.at(neighbour->ID)->superRegionID ==
+                               target->ID;
+                  }))
+            continue;
+          if (!mainland &&
+              Fwg::Areas::Proximity::pixelDistanceSquared(
+                  group->position.weightedCenter,
+                  target->position.weightedCenter, cfg.width,
+                  false) > std::pow(settings.groupExtent * length, 2))
+            continue;
+          const double reach =
+              length * (mainland ? settings.coastalReach : settings.islandGap);
+          if (!gap || reach <= 0 || gap->squaredDistance > reach * reach)
+            continue;
+          auto pixels = target->pixels;
+          pixels.insert(pixels.end(), group->pixels.begin(),
+                        group->pixels.end());
+          Fwg::Position position;
+          position.calcWeightedCenter(pixels, cfg.width, cfg.height);
+          if (!position.centerPresent(pixels))
+            continue;
+          auto mergedMembers = target->ardaRegions;
+          mergedMembers.insert(mergedMembers.end(), group->ardaRegions.begin(),
+                               group->ardaRegions.end());
+          if (!validStrategicLand(mergedMembers))
+            continue;
+          auto member = group->ardaRegions.front();
+          move(member, target);
+          recalculateSuperRegionPixels(target, cfg);
+          merged = true;
+          break;
+        }
+        if (merged)
+          continue;
+      }
+      if (group->areaType != Fwg::Areas::AreaType::Land ||
+          group->ardaRegions.size() < 2) {
+        Fwg::Utils::Logging::logLine(
+            "Cannot repair strategic region centroid: ", group->ID);
+        logStrategicConnectivity(group->ardaRegions);
+        Fwg::Utils::Logging::logLine(
+            "  stage=singleton-or-sea centroid-owned=",
+            group->position.centerPresent(group->pixels),
+            " member-count=", group->ardaRegions.size());
+        for (const auto &member : group->ardaRegions) {
+          Fwg::Utils::Logging::logLine("  state=", member->ID,
+                                       " pixel-count=", member->pixels.size());
+          for (const auto &province : member->provinces)
+            if (province->isLand())
+              Fwg::Utils::Logging::logLine("    landmass=",
+                                           province->landMassID);
+        }
+        if (ignoreValidationFailures) {
+          Fwg::Utils::Logging::logLine(
+              "Retaining unresolved strategic region because validation "
+              "override is enabled");
+          continue;
+        }
+        return false;
+      }
+      Fwg::Utils::Logging::logLine(
+          geometry.remaining == 0
+              ? "Strategic repair budget exhausted at region: "
+              : "Strategic region has no valid candidate in the completed "
+                "repair search: ",
+          group->ID);
+      for (const auto &member : group->ardaRegions)
+        Fwg::Utils::Logging::logLine(
+            "  unresolved state ", member->ID, " group-centroid-owned=",
+            group->position.centerPresent(group->pixels),
+            " group-land-connected=",
+            strategicLandConnected(group->ardaRegions));
+      logStrategicConnectivity(group->ardaRegions);
+      if (ignoreValidationFailures) {
+        Fwg::Utils::Logging::logLine("Retaining unresolved strategic region "
+                                     "because validation override is enabled");
+        continue;
+      }
+      return false;
+    }
+    return true;
+  };
+  if (!repairCentroids(true))
+    return false;
+  for (const auto &[id, mainland] : islandPlan.coastalTargets)
+    move(ardaRegions.at(id),
+         superRegions.at(ardaRegions.at(mainland)->superRegionID));
+  if (!repairCentroids(false))
+    return false;
+  geometry.enforceBudget = false;
+  Fwg::Utils::Logging::logLine(
+      "Strategic repair completed: candidates=", geometry.evaluated,
+      " cache-hits=", geometry.hits,
+      " budget-exhausted=", geometry.exhausted || geometry.remaining == 0);
+  for (const auto &group : superRegions)
+    if (!group->ardaRegions.empty() &&
+        group->areaType == Fwg::Areas::AreaType::Land &&
+        !validStrategicLand(group->ardaRegions) && !ignoreValidationFailures)
+      return false;
+  // Correct valid but poorly enveloped sea islands too. Strict contact
+  // improvement makes this pass independent of region vector order.
+  for (const auto &member : ardaRegions) {
+    if (member->areaSubType != Fwg::Areas::AreaSubType::Island &&
+        member->areaSubType != Fwg::Areas::AreaSubType::CoastalIsland)
+      continue;
+    auto source = superRegions.at(member->superRegionID);
+    if (source->areaType != Fwg::Areas::AreaType::Sea ||
+        source->ardaRegions.size() < 2)
+      continue;
+    std::unordered_set<int> removed(member->pixels.begin(),
+                                    member->pixels.end());
+    auto remainder = source->pixels;
+    std::erase_if(remainder, [&](int p) { return removed.contains(p); });
+    const auto &cfg = Fwg::Cfg::Values();
+    if (remainder.empty() ||
+        !Fwg::Areas::isAreaContiguous(remainder, cfg.width))
+      continue;
+    Fwg::Position remainingPosition;
+    remainingPosition.calcWeightedCenter(remainder, cfg.width, cfg.height);
+    if (!remainingPosition.centerPresent(remainder))
+      continue;
+    size_t bestContact =
+        sharedStrategicBoundary(member->pixels, remainder, cfg.width);
+    std::shared_ptr<SuperRegion> best;
+    for (const auto &target : superRegions) {
+      if (target == source || target->areaType != Fwg::Areas::AreaType::Sea ||
+          target->ardaRegions.empty())
+        continue;
+      const auto contact =
+          sharedStrategicBoundary(member->pixels, target->pixels, cfg.width);
+      if (contact <= bestContact)
+        continue;
+      auto pixels = target->pixels;
+      pixels.insert(pixels.end(), member->pixels.begin(), member->pixels.end());
+      if (!Fwg::Areas::isAreaContiguous(pixels, cfg.width))
+        continue;
+      Fwg::Position position;
+      position.calcWeightedCenter(pixels, cfg.width, cfg.height);
+      if (!position.centerPresent(pixels))
+        continue;
+      best = target;
+      bestContact = contact;
+    }
+    if (best) {
+      move(member, best);
+      recalculateSuperRegionPixels(source, cfg);
+      recalculateSuperRegionPixels(best, cfg);
+    }
+  }
+  cleanupAndRenumberSuperRegions(superRegions);
+  initialiseStrategicRegions(superRegions, ardaRegions);
+  rebuildSuperRegionNeighbours(superRegions, ardaRegions);
   if (!validateFinalSuperRegions(superRegions, ardaRegions,
                                  ignoreValidationFailures)) {
     Fwg::Utils::Logging::logLine("Error: Final super region validation failed");

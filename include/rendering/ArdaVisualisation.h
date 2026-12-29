@@ -18,7 +18,8 @@ Fwg::Gfx::Image displayPolities(
         &provinces,
     const Fwg::Gfx::Image &baseMap);
 Fwg::Gfx::Image displayWorldMap(const ArdaGen &generator,
-                                const Fwg::Cfg &config);
+                                const Fwg::Cfg &config,
+                                bool includeRivers = true);
 Fwg::Gfx::Image displayDevelopment(
     const std::vector<std::shared_ptr<Arda::ArdaProvince>> provinces);
 Fwg::Gfx::Image displayPopulation(

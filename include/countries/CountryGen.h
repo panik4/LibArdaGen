@@ -7,6 +7,7 @@
 #include "areas/SuperRegion.h"
 #include "civilisation/CivilizationGeneration.h"
 #include "countries/Country.h"
+#include "countries/CountryPlacement.h"
 #include "culture/NameUtils.h"
 #include "flags/Flag.h"
 #include "utils/ArdaUtils.h"
@@ -31,13 +32,13 @@ void generateCountries(
     std::function<std::shared_ptr<Country>()> factory, int numCountries,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Arda::Names::NameData &nData);
+    Arda::Names::NameData &nData, const CrossingNeighbours &crossings = {});
 
 void distributeCountries(
     const Arda::Utils::GenerationAge &generationAge,
     std::vector<std::shared_ptr<ArdaRegion>> &ardaRegions,
     std::map<std::string, std::shared_ptr<Country>> &countries,
-    Arda::Names::NameData &nData);
+    Arda::Names::NameData &nData, const CrossingNeighbours &crossings = {});
 // see which country neighbours which
 void evaluateCountryNeighbours(
     std::vector<std::shared_ptr<Fwg::Areas::Region>> &baseRegions,

@@ -11,12 +11,12 @@ void detectMarshes(Fwg::Terrain::TerrainData &terrainData,
   //   const auto &climateType =
   //       climateData.climates[i].getChances(0).second; // get dominant climate
   //   const auto &climate =
-  //   climateData.climateClassDefinitions.at((int)climateType);
+  //   climateData.climateClasses().at((int)climateType);
   //   // add altitude factor
   //   if (landForm.altitude > 0.0f && landForm.altitude < 0.1f &&
   //       landForm.inclination < 0.05f) {
   //     // add climate factor
-  //     marshMap[i] += climate.referenceHumidity * 0.5f;
+  //     marshMap[i] += climate.referenceAnnualPrecipitationMm * 0.5f;
   //     // add inclination factor
   //     marshMap[i] += (1.0f - landForm.inclination) * 0.5f;
   //   }
@@ -46,7 +46,7 @@ detectWastelands(Fwg::Terrain::TerrainData &terrainData,
   //   const auto &climateType =
   //       climateData.climates[i].getChances(0).second; // get dominant climate
   //   const auto &climate =
-  //   climateData.climateClassDefinitions.at((int)climateType);
+  //   climateData.climateClasses().at((int)climateType);
   //   // add altitude factor
   //   if (landForm.altitude > 0.2) {
   //     wastelandMap[i] += (landForm.altitude - 0.2) * 0.33f;
